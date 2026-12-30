@@ -15,5 +15,6 @@
     "rootDir": "src",
     "outDir": "dist",
     "lib": ["ES2024", "esnext.temporal"]
-  }
+  },
+  "exclude": ["node_modules", "dist", "tests"]
 }

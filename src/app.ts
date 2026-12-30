@@ -1,4 +1,10 @@
-import { Context, Markup, Telegraf, Types } from "telegraf";
+import {
+  TelegramBot,
+  callbackButton,
+  inlineKeyboard,
+  type Context,
+  type EditMessageTextExtra,
+} from "./telegram";
 import {
   msgBeginIssue,
   msgChooseSubscription,
@@ -60,18 +66,14 @@ import { startAuthServer, stopAuthServer } from "./auth/server";
 import { ChatSetting } from "./settings";
 import { toggleSetting } from "./db/toggleSetting";
 
-const bot = new Telegraf(telegramToken);
+const bot = new TelegramBot(telegramToken);
 
-bot.use(async (ctx, next) => {
+bot.onError(async (ctx, orig) => {
+  console.error("response handler failed", orig);
   try {
-    await next();
-  } catch (orig) {
-    console.error("response handler failed", orig);
-    try {
-      await ctx.reply(msgRequestFailed);
-    } catch (inner) {
-      console.error("could not send error notification", inner);
-    }
+    await ctx.reply(msgRequestFailed);
+  } catch (inner) {
+    console.error("could not send error notification", inner);
   }
 });
 
@@ -82,7 +84,7 @@ export async function subscribeUser(authToken: string, chatId: number) {
     (allowedGiteaUsernames !== null &&
       !allowedGiteaUsernames.includes(user.username?.toLowerCase() ?? ""))
   ) {
-    await bot.telegram.sendMessage(chatId, msgUserNotFound);
+    await bot.sendMessage(chatId, msgUserNotFound);
     return;
   }
 
@@ -100,14 +102,14 @@ export async function subscribeUser(authToken: string, chatId: number) {
 
   const token = response.sha1;
   if (!token) {
-    await bot.telegram.sendMessage(chatId, msgTokenCreationFailed);
+    await bot.sendMessage(chatId, msgTokenCreationFailed);
     return;
   }
 
   await fixTokenOwner(user.id, token);
   await saveToken(user.id, token);
 
-  await bot.telegram.sendMessage(chatId, msgSubscribed(user.username), {
+  await bot.sendMessage(chatId, msgSubscribed(user.username), {
     parse_mode: "Markdown",
   });
 }
@@ -169,12 +171,11 @@ bot.action(/stopIssue (\d+) (\d+)/, async (ctx) => {
       repo: issue.project,
       issueIndex: issue.index,
     });
-    await ctx.reply(
-      msgStopwatchStopped(issue.name),
-      Markup.inlineKeyboard([
-        Markup.button.callback(msgBeginIssue, `startIssue ${userId} ${issueId}`),
+    await ctx.reply(msgStopwatchStopped(issue.name), {
+      reply_markup: inlineKeyboard([
+        [callbackButton(msgBeginIssue, `startIssue ${userId} ${issueId}`)],
       ]),
-    );
+    });
   } catch (e) {
     console.error("could not stop stopwatch", e);
     await ctx.reply(msgStopwatchStopFailed);
@@ -205,12 +206,11 @@ bot.action(/startIssue (\d+) (\d+)/, async (ctx) => {
       repo: issue.project,
       issueIndex: issue.index,
     });
-    await ctx.reply(
-      msgStopwatchStarted(issue.name),
-      Markup.inlineKeyboard([
-        Markup.button.callback(msgStopIssue, `stopIssue ${userId} ${issueId}`),
+    await ctx.reply(msgStopwatchStarted(issue.name), {
+      reply_markup: inlineKeyboard([
+        [callbackButton(msgStopIssue, `stopIssue ${userId} ${issueId}`)],
       ]),
-    );
+    });
   } catch (e) {
     console.error("could not start stopwatch", e);
     await ctx.reply(msgStopwatchStartFailed);
@@ -266,11 +266,11 @@ bot.command("unsubscribe", async (ctx) => {
     return;
   }
 
-  const buttons = users.map((user) =>
-    Markup.button.callback(user.user_name, `unsubUser ${user.user_id}`),
-  );
+  const buttons = users.map((user) => [
+    callbackButton(user.user_name, `unsubUser ${user.user_id}`),
+  ]);
 
-  await ctx.reply(msgChooseUserToUnsub, Markup.inlineKeyboard(buttons));
+  await ctx.reply(msgChooseUserToUnsub, { reply_markup: inlineKeyboard(buttons) });
 });
 
 bot.action(/unsubUser (\d+)/, async (ctx) => {
@@ -336,12 +336,11 @@ async function subscriptionSettings(ctx: Context, userId: number) {
     return ctx.reply(msgUserNotFound);
   }
 
-  return ctx.reply(
-    msgUserSettings(user.name),
-    Markup.inlineKeyboard([
-      Markup.button.callback(msgTimeOffNotifications, `toggle ${userId} notify_always`),
+  return ctx.reply(msgUserSettings(user.name), {
+    reply_markup: inlineKeyboard([
+      [callbackButton(msgTimeOffNotifications, `toggle ${userId} notify_always`)],
     ]),
-  );
+  });
 }
 
 bot.action(/settings-user (\d+)/, async (ctx) => {
@@ -369,10 +368,10 @@ bot.command("settings", async (ctx) => {
     return;
   }
 
-  const keys = subscriptions.map((sub) =>
-    Markup.button.callback(`@${sub.user_name}`, `settings-user ${sub.user_id}`),
-  );
-  await ctx.reply(msgChooseSubscription, Markup.inlineKeyboard(keys));
+  const keys = subscriptions.map((sub) => [
+    callbackButton(`@${sub.user_name}`, `settings-user ${sub.user_id}`),
+  ]);
+  await ctx.reply(msgChooseSubscription, { reply_markup: inlineKeyboard(keys) });
 });
 
 bot.on("edited_message", async (ctx) => {
@@ -382,7 +381,7 @@ bot.on("edited_message", async (ctx) => {
     return;
   }
 
-  const comment = (ctx.update.edited_message as { text?: string }).text?.trim();
+  const comment = ctx.update.edited_message.text?.trim();
   if (!comment) {
     await ctx.reply(msgEmptyComment);
     return;
@@ -450,11 +449,11 @@ bot.on("text", async (ctx) => {
     return;
   }
 
-  const extra: Types.ExtraEditMessageText = {
+  const extra: EditMessageTextExtra = {
     link_preview_options: { is_disabled: true },
     parse_mode: "Markdown",
-    ...Markup.inlineKeyboard([
-      Markup.button.callback(msgDeleteComment, `deleteComment ${response.id}`),
+    reply_markup: inlineKeyboard([
+      [callbackButton(msgDeleteComment, `deleteComment ${response.id}`)],
     ]),
   };
 
@@ -474,7 +473,7 @@ bot.on("text", async (ctx) => {
       response.html_url,
       receivers.map((r) => r.user_name),
     );
-    await ctx.telegram.editMessageText(reply.chat.id, reply.message_id, undefined, msg, extra);
+    await ctx.telegram.editMessageText(reply.chat.id, reply.message_id, msg, extra);
   }
 
   // В gitea уведомления о комментариях не создаются в контексте пришедшего запроса.
@@ -522,7 +521,7 @@ async function start() {
     process.exit(-1);
   });
 
-  await bot.telegram.setMyCommands([
+  await bot.setMyCommands([
     { command: "/help", description: "получить справку" },
     { command: "/subscribe", description: "подписаться на уведомления" },
     { command: "/unsubscribe", description: "отписаться от уведомлений" },

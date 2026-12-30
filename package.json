@@ -8,13 +8,13 @@
   "private": true,
   "dependencies": {
     "marked": "^18.4.5",
-    "pg": "^8.7.3",
-    "telegraf": "^4.8.5"
+    "pg": "^8.7.3"
   },
   "scripts": {
     "start": "pnpm build && node app.js",
     "build": "node build.mjs",
-    "fmt": "oxfmt src"
+    "fmt": "oxfmt src",
+    "test": "node --test tests/"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

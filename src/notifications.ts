@@ -1,7 +1,13 @@
-import { Markup, Telegraf, TelegramError, Types } from "telegraf";
+import {
+  TelegramBot,
+  TelegramError,
+  callbackButton,
+  inlineKeyboard,
+  type SendMessageExtra,
+} from "./telegram";
 import { marked } from "marked";
 import { FindNotificationsResult, getNotifications } from "./db/getNotifications";
-import { gitea, notificationCheckMs, telegramToken } from "./consts";
+import { gitea, notificationCheckMs } from "./consts";
 import { msgBeginIssue, msgUnsubIssue } from "./messages";
 import { GiteaApi } from "./gitea";
 import { saveMessage } from "./db/saveMessage";
@@ -343,70 +349,20 @@ export interface DownloadedAttachment extends AttachmentRef {
 }
 
 export interface SendImagesRequest {
+  bot: TelegramBot;
   chatId: number;
   origMsgId: number;
   attachments: DownloadedAttachment[];
   silent: boolean;
 }
 
-interface TelegramFilePart {
-  name: string;
-  filename: string;
-  buffer: Buffer;
-  contentType?: string;
-}
-
-// Telegraf's multipart upload (sendPhoto/sendMediaGroup/
-// sendDocument with a Buffer source) hangs up or stalls against
-// the Telegram API with current Node/telegraf versions, so file
-// uploads go through fetch/FormData directly.
-async function callTelegramUpload(
-  method: string,
-  fields: Record<string, string>,
-  files: TelegramFilePart[],
-) {
-  const form = new FormData();
-  for (const [key, value] of Object.entries(fields)) {
-    form.append(key, value);
-  }
-  for (const file of files) {
-    form.append(
-      file.name,
-      new Blob([new Uint8Array(file.buffer)], {
-        type: file.contentType,
-      }),
-      file.filename,
-    );
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
-  try {
-    const response = await fetch(`https://api.telegram.org/bot${telegramToken}/${method}`, {
-      method: "POST",
-      body: form,
-      signal: controller.signal,
-    });
-    const body = (await response.json().catch(() => null)) as {
-      ok?: boolean;
-      description?: string;
-    } | null;
-    if (!response.ok || !body?.ok) {
-      throw new Error(`telegram ${method} failed: ${body?.description ?? response.status}`);
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function sendImages({ attachments, chatId, silent, origMsgId }: SendImagesRequest) {
-  const fields: Record<string, string> = {
-    chat_id: String(chatId),
-    reply_parameters: JSON.stringify({
+async function sendImages({ bot, attachments, chatId, silent, origMsgId }: SendImagesRequest) {
+  const extra = {
+    reply_parameters: {
       message_id: origMsgId,
       allow_sending_without_reply: true,
-    }),
-    disable_notification: silent ? "true" : "false",
+    },
+    disable_notification: silent,
   };
 
   const isPhoto = (a: DownloadedAttachment) => {
@@ -414,70 +370,47 @@ async function sendImages({ attachments, chatId, silent, origMsgId }: SendImages
     return a.image || (contentType?.startsWith("image/") && contentType !== "image/svg+xml");
   };
 
+  const toUploadFile = (a: DownloadedAttachment) => ({
+    buffer: a.buffer,
+    filename: a.filename,
+    contentType: a.contentType,
+  });
+
   const photos = attachments.filter(isPhoto);
   const documents = attachments.filter((a) => !isPhoto(a));
 
   if (photos.length === 1) {
-    await callTelegramUpload("sendPhoto", fields, [
-      {
-        name: "photo",
-        filename: photos[0].filename,
-        buffer: photos[0].buffer,
-        contentType: photos[0].contentType,
-      },
-    ]);
+    await bot.sendPhoto(chatId, toUploadFile(photos[0]), extra);
   }
 
   if (photos.length > 1) {
-    await callTelegramUpload(
-      "sendMediaGroup",
-      {
-        ...fields,
-        media: JSON.stringify(
-          photos.map((_photo, i) => ({
-            type: "photo",
-            media: `attach://file${i}`,
-          })),
-        ),
-      },
-      photos.map((photo, i) => ({
-        name: `file${i}`,
-        filename: photo.filename,
-        buffer: photo.buffer,
-        contentType: photo.contentType,
-      })),
-    );
+    await bot.sendMediaGroup(chatId, photos.map(toUploadFile), extra);
   }
 
   for (const document of documents) {
-    await callTelegramUpload("sendDocument", fields, [
-      {
-        name: "document",
-        filename: document.filename,
-        buffer: document.buffer,
-        contentType: document.contentType,
-      },
-    ]);
+    await bot.sendDocument(chatId, toUploadFile(document), extra);
   }
 }
 
 function notificationExtra(
   notification: FindNotificationsResult,
   silent: boolean,
-): Types.ExtraReplyMessage {
+): SendMessageExtra {
   return {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
     disable_notification: silent,
-    ...Markup.inlineKeyboard([
-      Markup.button.callback(
-        msgBeginIssue,
-        `startIssue ${notification.receiver_id} ${notification.issue_id}`,
-      ),
-      Markup.button.callback(
-        msgUnsubIssue,
-        `unsubIssue ${notification.receiver_id} ${notification.issue_id}`,
-      ),
+    reply_markup: inlineKeyboard([
+      [
+        callbackButton(
+          msgBeginIssue,
+          `startIssue ${notification.receiver_id} ${notification.issue_id}`,
+        ),
+        callbackButton(
+          msgUnsubIssue,
+          `unsubIssue ${notification.receiver_id} ${notification.issue_id}`,
+        ),
+      ],
     ]),
   };
 }
@@ -495,7 +428,7 @@ async function downloadAttachments(refs?: AttachmentRef[]): Promise<DownloadedAt
 }
 
 async function sendNotification(
-  bot: Telegraf,
+  bot: TelegramBot,
   notification: FindNotificationsResult,
   silent: boolean,
 ) {
@@ -510,10 +443,11 @@ async function sendNotification(
 
   for (const chatId of notification.chat_ids) {
     try {
-      const tgMsg = await bot.telegram.sendMessage(chatId, message.text, extra);
+      const tgMsg = await bot.sendMessage(chatId, message.text, extra);
       sent = true;
       await saveMessage(tgMsg.message_id, chatId, notification.id);
       await sendImages({
+        bot,
         chatId,
         silent,
         origMsgId: tgMsg.message_id,
@@ -537,7 +471,7 @@ async function sendNotification(
   }
 }
 
-async function processNotifications(bot: Telegraf) {
+async function processNotifications(bot: TelegramBot) {
   if (stopped) {
     console.info("application stopped, not processing notifications");
     return;
@@ -556,7 +490,7 @@ async function processNotifications(bot: Telegraf) {
   }
 }
 
-export function startNotifications(bot: Telegraf) {
+export function startNotifications(bot: TelegramBot) {
   stopped = false;
   setTimeout(() => processNotifications(bot), notificationCheckMs);
 }
