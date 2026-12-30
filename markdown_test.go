@@ -1,12 +1,5 @@
 package main
 
-// Corpus golden/property tests: corpus/expected.json is generated
-// from corpus/cases.json by the current implementation (see
-// TestGenerateCorpus / go generate). Tests feed every case through
-// formatMessage and assert properties against the golden file —
-// valid balanced Telegram HTML from the allowed tag set, content
-// preserved, attachments extracted exactly.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -26,7 +19,14 @@ type corpusAttachment struct {
 	Image    bool   `json:"image"`
 }
 
-type corpusInput struct {
+type corpusOutput struct {
+	Text        string             `json:"text"`
+	Attachments []corpusAttachment `json:"attachments"`
+}
+
+// corpusCase is one entry of corpus/cases.json (overrides may be absent).
+type corpusCase struct {
+	Name        string  `json:"name"`
 	RepoName    string  `json:"repo_name"`
 	IssueIndex  int64   `json:"issue_index"`
 	IssueName   string  `json:"issue_name"`
@@ -37,76 +37,20 @@ type corpusInput struct {
 	CommentText *string `json:"comment_text"`
 }
 
-type corpusOutput struct {
-	Text        string             `json:"text"`
-	Attachments []corpusAttachment `json:"attachments"`
-}
-
-type corpusEntry struct {
-	Name        string       `json:"name"`
-	Description string       `json:"description"`
-	Input       corpusInput  `json:"input"`
-	Output      corpusOutput `json:"output"`
-}
-
-// corpusCase is one entry of corpus/cases.json (overrides may be absent).
-type corpusCase struct {
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	RepoName    *string `json:"repo_name"`
-	IssueIndex  *int64  `json:"issue_index"`
-	IssueName   *string `json:"issue_name"`
-	AuthorName  *string `json:"author_name"`
-	IsPull      *bool   `json:"is_pull"`
-	IssueClosed *bool   `json:"issue_closed"`
-	CommentType *string `json:"comment_type"`
-	CommentText *string `json:"comment_text"`
-}
-
-func (c corpusCase) normalizedInput() corpusInput {
-	in := corpusInput{
-		RepoName:   "acme/widgets",
-		IssueIndex: 42,
-		IssueName:  "Something broke",
-		AuthorName: "alice",
-	}
-	if c.RepoName != nil {
-		in.RepoName = *c.RepoName
-	}
-	if c.IssueIndex != nil {
-		in.IssueIndex = *c.IssueIndex
-	}
-	if c.IssueName != nil {
-		in.IssueName = *c.IssueName
-	}
-	if c.AuthorName != nil {
-		in.AuthorName = *c.AuthorName
-	}
-	if c.IsPull != nil {
-		in.IsPull = *c.IsPull
-	}
-	if c.IssueClosed != nil {
-		in.IssueClosed = *c.IssueClosed
-	}
-	in.CommentType = c.CommentType
-	in.CommentText = c.CommentText
-	return in
-}
-
-func (in corpusInput) toNotification() (*Notification, error) {
+func (c corpusCase) toNotification() (*Notification, error) {
 	nt := &Notification{
-		RepoName:    in.RepoName,
-		IssueIndex:  in.IssueIndex,
-		IssueName:   in.IssueName,
-		AuthorName:  strPtr(in.AuthorName),
-		IsPull:      in.IsPull,
-		IssueClosed: in.IssueClosed,
-		CommentText: in.CommentText,
+		RepoName:    c.RepoName,
+		IssueIndex:  c.IssueIndex,
+		IssueName:   c.IssueName,
+		AuthorName:  strPtr(c.AuthorName),
+		IsPull:      c.IsPull,
+		IssueClosed: c.IssueClosed,
+		CommentText: c.CommentText,
 	}
-	if in.CommentType != nil {
-		ct, ok := commentTypeByName[*in.CommentType]
+	if c.CommentType != nil {
+		ct, ok := commentTypeByName[*c.CommentType]
 		if !ok {
-			return nil, fmt.Errorf("unknown comment type %q", *in.CommentType)
+			return nil, fmt.Errorf("unknown comment type %q", *c.CommentType)
 		}
 		nt.CommentType = &ct
 	}
@@ -126,7 +70,6 @@ var commentTypeByName = map[string]int32{
 }
 
 var reAnyTag = regexp.MustCompile(`<\/?([a-zA-Z][a-zA-Z0-9]*)(\s[^>]*)?>`)
-var reHref = regexp.MustCompile(`<a href="([^"]*)"`)
 
 var allowedTags = map[string]bool{
 	"b": true, "i": true, "s": true, "code": true, "pre": true, "blockquote": true, "a": true,
@@ -163,52 +106,58 @@ func assertValidTelegramHTML(t *testing.T, s string) {
 	}
 }
 
-func textContent(s string) string {
-	plain := reAnyTag.ReplaceAllString(s, "")
-	return strings.Join(strings.Fields(html.UnescapeString(plain)), " ")
-}
-
-func hrefs(s string) []string {
-	var out []string
-	for _, m := range reHref.FindAllStringSubmatch(s, -1) {
-		out = append(out, html.UnescapeString(m[1]))
-	}
-	return out
-}
-
-// TestGenerateCorpus regenerates corpus/expected.json (the golden file)
-// from corpus/cases.json using the current implementation. It is skipped
-// unless UPDATE_CORPUS=1 is set; run via `go generate ./...`.
-func TestGenerateCorpus(t *testing.T) {
-	if os.Getenv("UPDATE_CORPUS") == "" {
-		t.Skip("set UPDATE_CORPUS=1 or run go generate to regenerate corpus/expected.json")
-	}
+func readCorpusCases(t *testing.T) []corpusCase {
+	t.Helper()
 	raw, err := os.ReadFile("corpus/cases.json")
 	if err != nil {
 		t.Fatalf("read corpus cases: %v", err)
 	}
-	var cases []corpusCase
-	if err := json.Unmarshal(raw, &cases); err != nil {
+	// Seed defaults before decoding each case so explicit empty overrides
+	// (for example a notification without an author) remain empty.
+	var inputs []json.RawMessage
+	if err := json.Unmarshal(raw, &inputs); err != nil {
 		t.Fatalf("parse corpus cases: %v", err)
 	}
-	entries := make([]corpusEntry, 0, len(cases))
-	for _, c := range cases {
-		in := c.normalizedInput()
-		nt, err := in.toNotification()
-		if err != nil {
-			t.Fatalf("case %s: %v", c.Name, err)
+	if len(inputs) == 0 {
+		t.Fatal("empty corpus")
+	}
+	cases := make([]corpusCase, 0, len(inputs))
+	names := make(map[string]bool)
+	for _, input := range inputs {
+		c := corpusCase{RepoName: "acme/widgets", IssueIndex: 42, IssueName: "Something broke", AuthorName: "alice"}
+		if err := json.Unmarshal(input, &c); err != nil {
+			t.Fatalf("parse corpus case %s: %v", input, err)
 		}
-		msg := formatMessage(nt, "https://example.com/")
-		atts := make([]corpusAttachment, 0, len(msg.Attachments))
-		for _, a := range msg.Attachments {
-			atts = append(atts, corpusAttachment{URL: a.URL, Filename: a.Filename, Image: a.Image})
+		if c.Name == "" || names[c.Name] {
+			t.Fatalf("empty or duplicate corpus case name %q", c.Name)
 		}
-		entries = append(entries, corpusEntry{
-			Name:        c.Name,
-			Description: c.Description,
-			Input:       in,
-			Output:      corpusOutput{Text: msg.Text, Attachments: atts},
-		})
+		names[c.Name] = true
+		cases = append(cases, c)
+	}
+	return cases
+}
+
+func renderCorpusCase(t *testing.T, c corpusCase) corpusOutput {
+	t.Helper()
+	nt, err := c.toNotification()
+	if err != nil {
+		t.Fatalf("case %s: %v", c.Name, err)
+	}
+	msg := formatMessage(nt, "https://example.com/")
+	out := corpusOutput{Text: msg.Text, Attachments: make([]corpusAttachment, 0, len(msg.Attachments))}
+	for _, a := range msg.Attachments {
+		out.Attachments = append(out.Attachments, corpusAttachment{URL: a.URL, Filename: a.Filename, Image: a.Image})
+	}
+	return out
+}
+
+func TestGenerateCorpus(t *testing.T) {
+	if os.Getenv("UPDATE_CORPUS") != "1" {
+		t.Skip("use go generate to regenerate corpus/expected.json")
+	}
+	entries := make(map[string]corpusOutput)
+	for _, c := range readCorpusCases(t) {
+		entries[c.Name] = renderCorpusCase(t, c)
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -222,51 +171,34 @@ func TestGenerateCorpus(t *testing.T) {
 	}
 }
 
-func TestCorpusProperties(t *testing.T) {
+func TestNotificationFormattingCorpus(t *testing.T) {
 	raw, err := os.ReadFile("corpus/expected.json")
 	if err != nil {
 		t.Fatalf("read corpus: %v", err)
 	}
-	var entries []corpusEntry
+	var entries map[string]corpusOutput
 	if err := json.Unmarshal(raw, &entries); err != nil {
 		t.Fatalf("parse corpus: %v", err)
 	}
-	if len(entries) == 0 {
-		t.Fatal("empty corpus")
-	}
-
-	for _, e := range entries {
-		e := e
-		t.Run(e.Name, func(t *testing.T) {
-			nt, err := e.Input.toNotification()
-			if err != nil {
-				t.Fatal(err)
+	for _, c := range readCorpusCases(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			want, ok := entries[c.Name]
+			if !ok {
+				t.Fatal("missing expected output; run go generate after adding a case")
 			}
-
-			msg := formatMessage(nt, "https://example.com/")
-
-			assertValidTelegramHTML(t, msg.Text)
-
-			// Attachments must match the golden file exactly.
-			if len(msg.Attachments) != len(e.Output.Attachments) {
-				t.Fatalf("attachments: got %+v want %+v", msg.Attachments, e.Output.Attachments)
+			delete(entries, c.Name)
+			got := renderCorpusCase(t, c)
+			assertValidTelegramHTML(t, got.Text)
+			if got.Text != want.Text {
+				t.Errorf("Telegram HTML:\ngot:  %q\nwant: %q", got.Text, want.Text)
 			}
-			for i, want := range e.Output.Attachments {
-				got := msg.Attachments[i]
-				if got.URL != want.URL || got.Filename != want.Filename || got.Image != want.Image {
-					t.Errorf("attachment %d: got %+v want %+v", i, got, want)
-				}
-			}
-
-			// Content preservation: stripped text and link
-			// destinations match the golden file.
-			if got, want := textContent(msg.Text), textContent(e.Output.Text); got != want {
-				t.Errorf("stripped text mismatch:\n got: %q\nwant: %q", got, want)
-			}
-			if got, want := hrefs(msg.Text), hrefs(e.Output.Text); strings.Join(got, "|") != strings.Join(want, "|") {
-				t.Errorf("hrefs mismatch:\n got: %v\nwant: %v", got, want)
+			if !slices.Equal(got.Attachments, want.Attachments) {
+				t.Errorf("attachments = %+v, want %+v", got.Attachments, want.Attachments)
 			}
 		})
+	}
+	for name := range entries {
+		t.Errorf("expected output for missing case %q", name)
 	}
 }
 

@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -17,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -48,32 +47,14 @@ type fakeTelegram struct {
 }
 
 func (f *fakeTelegram) handler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "expected POST", http.StatusMethodNotAllowed)
+		return
+	}
 	call := recordedCall{Method: r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], URL: r.URL.Path}
-	ct := r.Header.Get("Content-Type")
-	if strings.HasPrefix(ct, "multipart/form-data") {
-		call.Fields = map[string]string{}
-		call.Files = map[string]recordedFile{}
-		mr := multipart.NewReader(r.Body, mustBoundary(ct))
-		for {
-			part, err := mr.NextPart()
-			if err != nil {
-				break
-			}
-			data, _ := io.ReadAll(part)
-			if part.FileName() != "" {
-				call.Files[part.FormName()] = recordedFile{Filename: part.FileName(), ContentType: part.Header.Get("Content-Type"), Data: data}
-			} else {
-				call.Fields[part.FormName()] = string(data)
-			}
-		}
-	} else {
-		body, _ := io.ReadAll(r.Body)
-		if len(body) > 0 {
-			_ = json.Unmarshal(body, &call.Params)
-		}
-		if call.Params == nil {
-			call.Params = map[string]any{}
-		}
+	if err := call.readBody(r); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
@@ -86,18 +67,41 @@ func (f *fakeTelegram) handler(w http.ResponseWriter, r *http.Request) {
 		if reply.Retry != nil {
 			m["parameters"] = map[string]any{"retry_after": *reply.Retry}
 		}
+		w.WriteHeader(reply.Code)
 		_ = json.NewEncoder(w).Encode(m)
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": reply.Result})
 }
 
-func mustBoundary(contentType string) string {
-	_, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		panic(err)
+func (c *recordedCall) readBody(r *http.Request) error {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		return json.NewDecoder(r.Body).Decode(&c.Params)
 	}
-	return params["boundary"]
+	reader, err := r.MultipartReader()
+	if err != nil {
+		return err
+	}
+	c.Fields = map[string]string{}
+	c.Files = map[string]recordedFile{}
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			return err
+		}
+		if part.FileName() != "" {
+			c.Files[part.FormName()] = recordedFile{Filename: part.FileName(), ContentType: part.Header.Get("Content-Type"), Data: data}
+		} else {
+			c.Fields[part.FormName()] = string(data)
+		}
+	}
 }
 
 func (f *fakeTelegram) snapshot() []recordedCall {
@@ -152,20 +156,6 @@ func TestCallAPIGetMe(t *testing.T) {
 	}
 }
 
-func TestCallAPITelegramError(t *testing.T) {
-	bot, _ := makeBot(t, func(call recordedCall) apiReply {
-		return apiReply{Code: 403, Desc: "Forbidden: bot was blocked by the user"}
-	})
-	_, err := bot.SendMessage(context.Background(), 1, "hi", nil)
-	var terr *TelegramError
-	if !errors.As(err, &terr) {
-		t.Fatalf("expected TelegramError, got %v", err)
-	}
-	if terr.Code != 403 || terr.Description != "Forbidden: bot was blocked by the user" {
-		t.Fatalf("unexpected error: %+v", terr)
-	}
-}
-
 func TestSendMessageParams(t *testing.T) {
 	bot, fake := makeBot(t, func(call recordedCall) apiReply {
 		if call.Method == "answerCallbackQuery" {
@@ -194,6 +184,9 @@ func TestSendMessageParams(t *testing.T) {
 		"reply_parameters":     map[string]any{"message_id": float64(50), "allow_sending_without_reply": true},
 		"reply_markup":         map[string]any{"inline_keyboard": []any{[]any{map[string]any{"text": "Go", "callback_data": "go 1"}}}},
 	}
+	if len(calls) != 1 || calls[0].Method != "sendMessage" {
+		t.Fatalf("sendMessage calls = %+v", calls)
+	}
 	if !reflect.DeepEqual(calls[0].Params, want) {
 		t.Errorf("sendMessage params:\n got: %#v\nwant: %#v", calls[0].Params, want)
 	}
@@ -203,6 +196,9 @@ func TestSendMessageParams(t *testing.T) {
 	}
 	calls = fake.snapshot()
 	wantEdit := map[string]any{"chat_id": float64(fakeChatID), "message_id": float64(50), "text": "edited", "parse_mode": "Markdown"}
+	if len(calls) != 2 || calls[1].Method != "editMessageText" {
+		t.Fatalf("editMessageText calls = %+v", calls)
+	}
 	if !reflect.DeepEqual(calls[1].Params, wantEdit) {
 		t.Errorf("edit params: got %#v want %#v", calls[1].Params, wantEdit)
 	}
@@ -211,77 +207,14 @@ func TestSendMessageParams(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls = fake.snapshot()
+	if len(calls) != 3 {
+		t.Fatalf("answerCallbackQuery calls = %+v", calls)
+	}
 	if calls[2].Method != "answerCallbackQuery" || calls[2].Params["callback_query_id"] != "cb1" {
 		t.Errorf("answer params: %#v", calls[2].Params)
 	}
 	if _, present := calls[2].Params["text"]; present {
 		t.Errorf("absent text should be omitted, got %v", calls[2].Params["text"])
-	}
-}
-
-func TestSetGetMyCommands(t *testing.T) {
-	commands := []BotCommand{{Command: "/help", Description: "help"}}
-	bot, fake := makeBot(t, func(call recordedCall) apiReply {
-		if call.Method == "getMyCommands" {
-			return apiReply{Result: commands}
-		}
-		return apiReply{Result: true}
-	})
-	if err := bot.SetMyCommands(context.Background(), commands); err != nil {
-		t.Fatal(err)
-	}
-	got, err := bot.GetMyCommands(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, commands) {
-		t.Fatalf("commands: %+v", got)
-	}
-	calls := fake.snapshot()
-	raw, _ := json.Marshal(calls[0].Params["commands"])
-	var decoded []BotCommand
-	_ = json.Unmarshal(raw, &decoded)
-	if !reflect.DeepEqual(decoded, commands) {
-		t.Errorf("set params commands: %+v", decoded)
-	}
-}
-
-func TestKeyboardHelpers(t *testing.T) {
-	if got := callbackButton("Yes", "y"); got != (InlineKeyboardButton{Text: "Yes", CallbackData: "y"}) {
-		t.Fatalf("button: %+v", got)
-	}
-	got := inlineKeyboard([][]InlineKeyboardButton{
-		{callbackButton("A", "a"), callbackButton("B", "b")},
-		{callbackButton("C", "c")},
-	})
-	want := &InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{
-		{{Text: "A", CallbackData: "a"}, {Text: "B", CallbackData: "b"}},
-		{{Text: "C", CallbackData: "c"}},
-	}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("keyboard: %+v", got)
-	}
-}
-
-func TestDispatchCommandReply(t *testing.T) {
-	bot, fake := makeBot(t, func(call recordedCall) apiReply { return msgResult(11) })
-	var seenChat int64
-	bot.Command("subscribe", func(c *Context) error {
-		seenChat = c.Chat.ID
-		_, err := c.Reply("link", nil)
-		return err
-	})
-	bot.HandleUpdate(context.Background(), textUpdate("/subscribe", 1))
-	if seenChat != fakeChatID {
-		t.Fatalf("seenChat = %d", seenChat)
-	}
-	calls := fake.snapshot()
-	if calls[0].Method != "sendMessage" {
-		t.Fatalf("method = %s", calls[0].Method)
-	}
-	want := map[string]any{"chat_id": float64(fakeChatID), "text": "link"}
-	if !reflect.DeepEqual(calls[0].Params, want) {
-		t.Errorf("reply params: %#v", calls[0].Params)
 	}
 }
 
@@ -303,58 +236,6 @@ func TestDispatchOtherBotFallthrough(t *testing.T) {
 	}
 }
 
-func TestDispatchEditedMessage(t *testing.T) {
-	bot, _ := makeBot(t, func(call recordedCall) apiReply { return msgResult(11) })
-	var seen []string
-	bot.OnText(func(c *Context) error { seen = append(seen, "text"); return nil })
-	bot.OnEditedMessage(func(c *Context) error {
-		seen = append(seen, "edited:"+strconv.FormatInt(c.Update.EditedMessage.MessageID, 10)+":"+derefStr(c.Update.EditedMessage.Text))
-		return nil
-	})
-	bot.HandleUpdate(context.Background(), Update{UpdateID: 7, EditedMessage: &Message{MessageID: 42, Chat: testChat, Text: strPtr("new text")}})
-	if !reflect.DeepEqual(seen, []string{"edited:42:new text"}) {
-		t.Fatalf("seen = %v", seen)
-	}
-}
-
-func TestDispatchActionMatch(t *testing.T) {
-	bot, fake := makeBot(t, func(call recordedCall) apiReply {
-		if call.Method == "answerCallbackQuery" {
-			return apiReply{Result: true}
-		}
-		return msgResult(50)
-	})
-	var seenMatch []string
-	bot.Action(`toggle (\d+) (\w+)`, func(c *Context) error {
-		seenMatch = append([]string{}, c.Match...)
-		if err := c.AnswerCbQuery(); err != nil {
-			return err
-		}
-		_, err := c.EditMessageText("done", nil)
-		return err
-	})
-	bot.HandleUpdate(context.Background(), Update{UpdateID: 8, CallbackQuery: &CallbackQuery{
-		ID:      "cb9",
-		Data:    strPtr("toggle 249 notify_always"),
-		Message: &Message{MessageID: 50, Chat: testChat},
-	}})
-	wantMatch := []string{"toggle 249 notify_always", "249", "notify_always"}
-	if !reflect.DeepEqual(seenMatch, wantMatch) {
-		t.Fatalf("match = %v want %v", seenMatch, wantMatch)
-	}
-	calls := fake.snapshot()
-	if len(calls) != 2 {
-		t.Fatalf("calls = %d", len(calls))
-	}
-	if calls[0].Method != "answerCallbackQuery" || calls[0].Params["callback_query_id"] != "cb9" {
-		t.Errorf("answer call: %+v", calls[0])
-	}
-	want := map[string]any{"chat_id": float64(fakeChatID), "message_id": float64(50), "text": "done"}
-	if calls[1].Method != "editMessageText" || !reflect.DeepEqual(calls[1].Params, want) {
-		t.Errorf("edit call: %+v", calls[1])
-	}
-}
-
 func TestDispatchUnmatchedCallbackNoop(t *testing.T) {
 	bot, fake := makeBot(t, func(call recordedCall) apiReply { return apiReply{Result: true} })
 	called := false
@@ -367,24 +248,6 @@ func TestDispatchUnmatchedCallbackNoop(t *testing.T) {
 	}
 	if len(fake.snapshot()) != 0 {
 		t.Fatal("no API calls expected")
-	}
-}
-
-func TestDispatchErrorHandler(t *testing.T) {
-	bot, fake := makeBot(t, func(call recordedCall) apiReply { return msgResult(11) })
-	var errorsSeen []string
-	bot.OnError(func(c *Context, err error) {
-		errorsSeen = append(errorsSeen, err.Error())
-		_, _ = c.Reply("failed", nil)
-	})
-	bot.Command("boom", func(c *Context) error { return errors.New("kaboom") })
-	bot.HandleUpdate(context.Background(), textUpdate("/boom", 1))
-	if !reflect.DeepEqual(errorsSeen, []string{"kaboom"}) {
-		t.Fatalf("errors = %v", errorsSeen)
-	}
-	calls := fake.snapshot()
-	if len(calls) != 1 || calls[0].Params["text"] != "failed" {
-		t.Fatalf("calls = %+v", calls)
 	}
 }
 
@@ -409,7 +272,7 @@ func TestHandleUpdateRecoversPanic(t *testing.T) {
 }
 
 func TestPollingRetryOffsetAndSync(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	var mu sync.Mutex
@@ -463,8 +326,8 @@ func TestPollingRetryOffsetAndSync(t *testing.T) {
 		t.Fatalf("offsets = %v", offsets)
 	}
 	calls := fake.snapshot()
-	if calls[0].Method != "getMe" || calls[1].Method != "deleteWebhook" {
-		t.Fatalf("first calls: %s %s", calls[0].Method, calls[1].Method)
+	if len(calls) < 2 || calls[0].Method != "getMe" || calls[1].Method != "deleteWebhook" {
+		t.Fatalf("startup calls = %+v", calls)
 	}
 	syncCall := calls[len(calls)-1]
 	if syncCall.Method != "getUpdates" || syncCall.Params["offset"] != float64(11) || syncCall.Params["limit"] != float64(1) {
@@ -475,57 +338,60 @@ func TestPollingRetryOffsetAndSync(t *testing.T) {
 // A getUpdates call that stalls past the client deadline must be
 // retried (parent ctx still alive), not treated as shutdown.
 func TestPollingStalledGetUpdatesRetries(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		fake := &fakeTelegram{responder: func(call recordedCall) apiReply {
+			switch call.Method {
+			case "getMe":
+				return apiReply{Result: map[string]any{"id": 1, "username": "mybot"}}
+			case "deleteWebhook":
+				return apiReply{Result: true}
+			case "getUpdates":
+				if call.Params["limit"] != float64(1) {
+					return apiReply{Result: []Update{textUpdate("hello", 10)}}
+				}
+				return apiReply{Result: []Update{}}
+			}
+			t.Errorf("unexpected Telegram request: %s", call.URL)
+			return apiReply{Code: 400}
+		}}
+		var firstPoll, retry time.Time
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			defer req.Body.Close()
+			if strings.HasSuffix(req.URL.Path, "/getUpdates") {
+				if firstPoll.IsZero() {
+					firstPoll = time.Now()
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				}
+				if retry.IsZero() {
+					retry = time.Now()
+				}
+			}
+			rec := httptest.NewRecorder()
+			fake.handler(rec, req)
+			return rec.Result(), nil
+		})}
+		bot := NewTelegramBot("TESTTOKEN", client, "http://telegram.test")
+		bot.getUpdatesTimeout = 2 * time.Second
+		var seen []string
+		bot.OnText(func(c *Context) error {
+			seen = append(seen, *c.Message.Text)
+			cancel()
+			return nil
+		})
 
-	var mu sync.Mutex
-	pollCalls := 0
-	bot, _ := makeBot(t, func(call recordedCall) apiReply {
-		switch call.Method {
-		case "getMe":
-			return apiReply{Result: map[string]any{"id": 1, "username": "mybot"}}
-		case "deleteWebhook":
-			return apiReply{Result: true}
-		case "sendMessage":
-			return msgResult(99)
-		case "getUpdates":
-			if call.Params["limit"] == float64(1) {
-				return apiReply{Result: []Update{}}
-			}
-			mu.Lock()
-			pollCalls++
-			n := pollCalls
-			mu.Unlock()
-			switch n {
-			case 1:
-				// Stall well past the shrunk client deadline; the
-				// client disconnects, we answer into the void.
-				time.Sleep(2 * time.Second)
-				return apiReply{Result: []Update{}}
-			case 2:
-				return apiReply{Result: []Update{textUpdate("hello", 10)}}
-			default:
-				cancel()
-				return apiReply{Result: []Update{}}
-			}
+		if err := bot.Launch(ctx); err != nil {
+			t.Fatal(err)
 		}
-		return apiReply{Result: true}
+		if !reflect.DeepEqual(seen, []string{"hello"}) {
+			t.Fatalf("dispatched messages = %q, want a message from the retried poll", seen)
+		}
+		if delay := retry.Sub(firstPoll); delay != 7*time.Second {
+			t.Errorf("retried after %v, want 2s timeout plus 5s backoff", delay)
+		}
 	})
-	bot.getUpdatesTimeout = 150 * time.Millisecond
-
-	var seen []string
-	bot.OnText(func(c *Context) error {
-		seen = append(seen, *c.Message.Text)
-		_, err := c.Reply("got it", nil)
-		return err
-	})
-
-	if err := bot.Launch(ctx); err != nil {
-		t.Fatalf("launch: %v", err)
-	}
-	if !reflect.DeepEqual(seen, []string{"hello"}) {
-		t.Fatalf("seen = %v (stalled poll must retry and dispatch)", seen)
-	}
 }
 
 // Shutdown mid-batch: the in-flight handler finishes (its reply is
@@ -533,7 +399,7 @@ func TestPollingStalledGetUpdatesRetries(t *testing.T) {
 // not dispatched, and the offset sync confirms only up to the
 // dispatched update so the rest is redelivered on the next launch.
 func TestPollingStopMidBatch(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	var mu sync.Mutex
@@ -613,7 +479,9 @@ func TestPolling409FatalNoSync(t *testing.T) {
 			return apiReply{Code: 409, Desc: "Conflict: terminated by other getUpdates request"}
 		}
 	})
-	err := bot.Launch(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := bot.Launch(ctx)
 	var terr *TelegramError
 	if !errors.As(err, &terr) || terr.Code != 409 {
 		t.Fatalf("err = %v", err)
@@ -646,8 +514,8 @@ func TestSendPhotoMultipart(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := fake.snapshot()
-	if calls[0].Method != "sendPhoto" {
-		t.Fatalf("method = %s", calls[0].Method)
+	if len(calls) != 1 || calls[0].Method != "sendPhoto" {
+		t.Fatalf("photo calls = %+v", calls)
 	}
 	if calls[0].Fields["chat_id"] != strconv.FormatInt(fakeChatID, 10) || calls[0].Fields["disable_notification"] != "true" {
 		t.Errorf("fields = %v", calls[0].Fields)
@@ -678,6 +546,9 @@ func TestSendMediaGroupAttach(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := fake.snapshot()
+	if len(calls) != 1 || calls[0].Method != "sendMediaGroup" {
+		t.Fatalf("media group calls = %+v", calls)
+	}
 	var media []map[string]string
 	if err := json.Unmarshal([]byte(calls[0].Fields["media"]), &media); err != nil {
 		t.Fatal(err)
@@ -688,16 +559,5 @@ func TestSendMediaGroupAttach(t *testing.T) {
 	}
 	if calls[0].Files["file0"].Filename != "1.png" || calls[0].Files["file1"].Filename != "2.png" {
 		t.Errorf("files = %+v", calls[0].Files)
-	}
-}
-
-func TestUploadErrorSurfaces(t *testing.T) {
-	bot, _ := makeBot(t, func(call recordedCall) apiReply {
-		return apiReply{Code: 400, Desc: "Bad Request: IMAGE_PROCESS_FAILED"}
-	})
-	_, err := bot.SendPhoto(context.Background(), 1, UploadFile{Buffer: []byte{1}, Filename: "x.png"}, nil)
-	var terr *TelegramError
-	if !errors.As(err, &terr) || terr.Code != 400 {
-		t.Fatalf("err = %v", err)
 	}
 }

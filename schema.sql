@@ -1,19 +1,19 @@
 CREATE SCHEMA telegram;
 
-CREATE TABLE telegram.comment
-(
-    comment_msg_id  bigint      NOT NULL PRIMARY KEY,
-    original_msg_id bigint      NOT NULL REFERENCES telegram.message (message_id) ON DELETE CASCADE,
-    comment_id      bigint      NOT NULL REFERENCES public.comment (id) ON DELETE CASCADE,
-    created_at      timestamptz NOT NULL DEFAULT NOW()
-);
-
 CREATE TABLE telegram.message
 (
     message_id      bigint      NOT NULL PRIMARY KEY,
     chat_id         bigint      NOT NULL,
     notification_id bigint      NOT NULL REFERENCES public.notification (id) ON DELETE CASCADE,
     sent_at         timestamptz NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE telegram.comment
+(
+    comment_msg_id  bigint      NOT NULL PRIMARY KEY,
+    original_msg_id bigint      NOT NULL REFERENCES telegram.message (message_id) ON DELETE CASCADE,
+    comment_id      bigint      NOT NULL REFERENCES public.comment (id) ON DELETE CASCADE,
+    created_at      timestamptz NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE telegram.subscription

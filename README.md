@@ -164,6 +164,15 @@ Gitea/Forgejo can notify you in the web UI or by email. This bot forwards
 those notifications to Telegram — and lets you act on them without opening
 the browser.
 
+## Running tests
+
+Run `go test ./...` as a non-root user with `initdb` and `pg_ctl` on
+`PATH` or discoverable through `pg_config --bindir`. The tests create a
+temporary PostgreSQL cluster on a private Unix socket and use local HTTP
+fakes for Gitea and Telegram. They do not need an existing database, a bot
+token, or `.env.local`.
+Run `go test -short ./...` to skip the PostgreSQL tests.
+
 ## Features
 
 - Notifications for comments, reviews, and issue/PR events (opened, closed,
