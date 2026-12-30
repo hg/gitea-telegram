@@ -16,6 +16,7 @@ import (
 	"html"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
@@ -158,8 +159,7 @@ func balanceTelegramHTML(s string) string {
 	return out.String()
 }
 
-// utf16Len counts UTF-16 code units, matching Telegram's
-// 4096-character message limit.
+// utf16Len counts UTF-16 code units, including two for astral runes.
 func utf16Len(s string) int {
 	n := 0
 	for _, r := range s {
@@ -172,323 +172,102 @@ func utf16Len(s string) int {
 	return n
 }
 
-// maxSplitTagDepth caps how many nested tags are emitted per chunk
-// when splitting; beyond it tags are flattened (text is kept).
-const maxSplitTagDepth = 32
-
-// splitTelegramText splits an over-long rendered message into
-// chunks within limit UTF-16 units (split, don't retry forever).
-//
-// Splitting is tag- and entity-aware: tags are atomic tokens, cuts
-// never land inside a tag or an &entity;, the length of the closing
-// tags for everything emitted-but-still-open is reserved from the
-// budget, and continuation chunks reopen the tags that were open at
-// the cut. Every chunk therefore fits the limit and is balanced HTML
-// on its own. Breaks prefer paragraph/line/word boundaries when one
-// falls inside the fitting prefix.
-//
-// Pathological nesting (hundreds of nested blockquotes in a forged
-// comment) cannot be reopened in full within the limit, so emission
-// is capped at maxSplitTagDepth tags and a continuation chunk
-// reopens only a prefix of the logical stack that fits (with room
-// for text). Dropped tags lose their formatting but never their
-// text; their closers are dropped as strays. A chunk that holds only
-// tags is also avoided: opening tags never finish a chunk that has
-// no text yet, so text is not starved behind a wall of opens.
-func splitTelegramText(s string, limit int) []string {
-	if utf16Len(s) <= limit {
-		return []string{s}
-	}
-
-	type tok struct {
-		text    string
-		tag     bool
-		name    string
-		closing bool
-	}
-	var toks []tok
-	last := 0
-	for _, m := range reTelegramTag.FindAllStringSubmatchIndex(s, -1) {
-		if m[0] > last {
-			toks = append(toks, tok{text: s[last:m[0]]})
-		}
-		toks = append(toks, tok{
-			text:    s[m[0]:m[1]],
-			tag:     true,
-			name:    s[m[4]:m[5]],
-			closing: s[m[2]:m[3]] == "/",
-		})
-		last = m[1]
-	}
-	if last < len(s) {
-		toks = append(toks, tok{text: s[last:]})
-	}
-
-	// stack is the logical stack of currently open tags (matched by
-	// closers); emitted is the sub-stack actually written into the
-	// current chunk (reopened prefix plus tags opened within the
-	// chunk). Only emitted tags consume budget and get closers.
-	type openTag struct {
-		id   int
-		name string
-		open string // full opening tag text, reused on reopen
-	}
-	var stack []openTag
-	var emitted []openTag
-	emittedReserve := 0 // UTF-16 length of closers for emitted tags
-	nextID := 0
-
-	var chunks []string
-	var cur strings.Builder
-	units := 0 // UTF-16 units in cur, excluding closers added at finish
-	hasContent := false
-	hasText := false
-
-	closerLen := func(name string) int { return utf16Len("</" + name + ">") }
-	emittedIndex := func(id int) int {
-		for i := len(emitted) - 1; i >= 0; i-- {
-			if emitted[i].id == id {
-				return i
-			}
-		}
-		return -1
-	}
-
-	startChunk := func() {
-		cur.Reset()
-		units = 0
-		hasContent = false
-		hasText = false
-		emitted = emitted[:0]
-		emittedReserve = 0
-		// Reopen a fitting prefix of the logical stack, keeping room
-		// for at least one text entity (the longest we generate is
-		// "&quot;" / "&amp;") so a continuation chunk can make
-		// progress with text even under deep nesting.
-		for _, t := range stack {
-			if len(emitted) >= maxSplitTagDepth {
-				break
-			}
-			olen := utf16Len(t.open)
-			if units+olen+emittedReserve+closerLen(t.name)+6 > limit {
-				break
-			}
-			cur.WriteString(t.open)
-			units += olen
-			emittedReserve += closerLen(t.name)
-			emitted = append(emitted, t)
-		}
-	}
-	finishChunk := func() {
-		for i := len(emitted) - 1; i >= 0; i-- {
-			cur.WriteString("</" + emitted[i].name + ">")
-		}
-		chunks = append(chunks, cur.String())
-		startChunk()
-	}
-	startChunk()
-
-	for _, tk := range toks {
-		if tk.tag && !tk.closing {
-			entry := openTag{id: nextID, name: tk.name, open: tk.text}
-			nextID++
-			cost := utf16Len(tk.text)
-			clen := closerLen(tk.name)
-			fits := len(emitted) < maxSplitTagDepth && units+cost+emittedReserve+clen < limit
-			if !fits && hasText && len(emitted) < maxSplitTagDepth {
-				// Never finish a text-less chunk for an opening
-				// tag: drop the tag instead (below) and let the
-				// following text into this chunk.
-				finishChunk()
-				fits = len(emitted) < maxSplitTagDepth && units+cost+emittedReserve+clen < limit
-			}
-			stack = append(stack, entry)
-			if fits || (units == 0 && !hasContent && len(emitted) == 0) {
-				// The second clause only fires when a single tag
-				// pair is wider than the whole limit: emit it
-				// anyway so the stream always makes progress.
-				cur.WriteString(tk.text)
-				units += cost
-				emittedReserve += clen
-				hasContent = true
-				emitted = append(emitted, entry)
-			}
-			continue
-		}
-		if tk.tag && tk.closing {
-			idx := -1
-			for i := len(stack) - 1; i >= 0; i-- {
-				if stack[i].name == tk.name {
-					idx = i
-					break
-				}
-			}
-			if idx < 0 {
-				continue // stray closer: drop it
-			}
-			// Tags above the match are implicitly closed: emit
-			// closers for those of them actually emitted here.
-			for j := len(stack) - 1; j > idx; j-- {
-				if ei := emittedIndex(stack[j].id); ei >= 0 {
-					closer := "</" + stack[j].name + ">"
-					cur.WriteString(closer)
-					units += utf16Len(closer)
-					emittedReserve -= utf16Len(closer)
-					emitted = append(emitted[:ei], emitted[ei+1:]...)
-					hasContent = true
-				}
-			}
-			if ei := emittedIndex(stack[idx].id); ei >= 0 {
-				cur.WriteString(tk.text)
-				units += utf16Len(tk.text)
-				emittedReserve -= closerLen(tk.name)
-				emitted = append(emitted[:ei], emitted[ei+1:]...)
-				hasContent = true
-			}
-			// A closer for a dropped tag is dropped with it.
-			stack = stack[:idx]
-			continue
-		}
-
-		// Text token: emit in pieces that fit the remaining budget.
-		text := tk.text
-		for len(text) > 0 {
-			avail := limit - units - emittedReserve
-			if avail <= 0 {
-				if hasContent {
-					finishChunk()
-					continue
-				}
-				avail = 1 // pathological tiny limit: still make progress
-			}
-			prefix := fitUTF16Prefix(text, avail)
-			rest := text[len(prefix):]
-			// Prefer a paragraph/line/word break inside the prefix.
-			skip := 0
-			if idx := strings.LastIndex(prefix, "\n\n"); idx > 0 {
-				prefix, skip = prefix[:idx], 2
-			} else if idx := strings.LastIndex(prefix, "\n"); idx > 0 {
-				prefix, skip = prefix[:idx], 1
-			} else if idx := strings.LastIndex(prefix, " "); idx > 0 {
-				prefix, skip = prefix[:idx], 1
-			} else {
-				prefix = prefix[:entityBackoff(prefix)]
-			}
-			if prefix == "" {
-				if hasContent {
-					// Whole entity/piece does not fit here; retry
-					// on a fresh chunk (reopened tags only).
-					finishChunk()
-					continue
-				}
-				// Nothing can fit on an untouched chunk (entity
-				// wider than the budget): emit the whole next
-				// entity/rune so we always progress.
-				prefix = wholeEntityOrRune(text)
-				skip = 0
-				rest = text[len(prefix):]
-			} else {
-				rest = text[len(prefix)+skip:]
-				// Skip extra blank lines left by a "\n\n" break.
-				for skip == 2 && strings.HasPrefix(rest, "\n") {
-					rest = rest[1:]
-				}
-			}
-			cur.WriteString(prefix)
-			units += utf16Len(prefix)
-			hasContent = true
-			hasText = true
-			text = rest
-			if len(text) > 0 {
-				finishChunk()
-			}
-		}
-	}
-
-	// Final chunk: cur holds the tail with emitted tags already
-	// closed by the input's own closing tags (or still open if
-	// unbalanced); close whatever was actually emitted.
-	for i := len(emitted) - 1; i >= 0; i-- {
-		cur.WriteString("</" + emitted[i].name + ">")
-	}
-	chunks = append(chunks, cur.String())
-	return chunks
+// visibleUTF16Len excludes tags and counts entities after decoding,
+// so formatting does not eat into the visible-text budget.
+func visibleUTF16Len(s string) int {
+	return utf16Len(html.UnescapeString(reTelegramTag.ReplaceAllString(s, "")))
 }
 
-const truncationMarker = "\n… (обрезано)"
+const (
+	truncationMarker = "\n… (обрезано)"
+	// The Bot API checks this byte limit before parsing markup.
+	telegramMaxTextBytes = 32 * 1024
+)
 
-// truncateTelegramText cuts an over-long rendered message to a
-// single message within limit, marking the cut with
-// truncationMarker (inserted before any trailing closing tags).
-// The cut itself is made by splitTelegramText at a reduced budget
-// so the marker always fits.
+// truncateTelegramText takes balanced HTML from the notification renderer.
+// It leaves messages that fit both limits alone, and otherwise reserves
+// space for closing tags and an unformatted truncation marker.
 func truncateTelegramText(s string, limit int) string {
-	if utf16Len(s) <= limit {
+	if len(s) <= telegramMaxTextBytes && visibleUTF16Len(s) <= limit {
 		return s
 	}
-	budget := limit - utf16Len(truncationMarker)
-	if budget <= 0 {
-		return splitTelegramText(s, limit)[0]
+	marker := truncationMarker
+	if limit <= utf16Len(marker) {
+		marker = ""
 	}
-	first := splitTelegramText(s, budget)[0]
-	loc := reTrailingClosers.FindStringIndex(first)
-	if loc == nil {
-		return first + truncationMarker
+	visibleBudget := limit - utf16Len(marker)
+	byteBudget := telegramMaxTextBytes - len(marker)
+
+	var visible, closingBytes int
+	var textEnd, textUnits, wordEnd, wordUnits int
+	scanEnd := min(len(s), byteBudget)
+	for offset := 0; offset < scanEnd; {
+		if s[offset] == '<' {
+			// Attribute values are escaped, so the first '>' ends the tag.
+			tagEnd := strings.IndexByte(s[offset:scanEnd], '>')
+			if tagEnd < 0 {
+				break
+			}
+			tag := s[offset : offset+tagEnd+1]
+			match := reTelegramTag.FindStringSubmatchIndex(tag)
+			if match == nil {
+				break
+			}
+			closerSize := len("</>") + match[5] - match[4]
+			if strings.HasPrefix(tag, "</") {
+				closingBytes -= closerSize
+			} else {
+				closingBytes += closerSize
+			}
+			offset += len(tag)
+			if offset+closingBytes > byteBudget {
+				break
+			}
+			continue
+		}
+
+		size, units, space := telegramTextToken(s[offset:])
+		if space {
+			wordEnd, wordUnits = textEnd, textUnits
+		}
+		if visible+units > visibleBudget || offset+size+closingBytes > byteBudget {
+			break
+		}
+		offset += size
+		visible += units
+		if !space {
+			textEnd, textUnits = offset, visible
+		}
 	}
-	return balanceTelegramHTML(first[:loc[0]] + truncationMarker + first[loc[0]:])
+
+	// Prefer a nearby word or line boundary. An early separator must not
+	// force the rest of a long paragraph out of the message.
+	const maxWordBacktrack = 32
+	if wordEnd > 0 && textUnits-wordUnits <= min(maxWordBacktrack, visibleBudget/10) {
+		textEnd = wordEnd
+	}
+	if textEnd == 0 {
+		return strings.TrimSpace(marker)
+	}
+	return balanceTelegramHTML(s[:textEnd]) + marker
 }
 
-var reTrailingClosers = regexp.MustCompile(`(?:</(?:b|i|s|code|pre|blockquote|a)>)+$`)
-
-// fitUTF16Prefix returns the longest byte prefix of s whose UTF-16
-// length fits budget.
-func fitUTF16Prefix(s string, budget int) string {
-	units := 0
-	for i, r := range s {
-		w := 1
-		if r > 0xFFFF {
-			w = 2
-		}
-		if units+w > budget {
-			return s[:i]
-		}
-		units += w
-	}
-	return s
-}
-
-// entityBackoff returns the byte index at which to cut prefix so a
-// trailing partial entity (&am|p;) is not split. Returns len(prefix)
-// when the cut does not land inside an entity.
-func entityBackoff(prefix string) int {
-	amp := strings.LastIndex(prefix, "&")
-	if amp < 0 {
-		return len(prefix)
-	}
-	rest := prefix[amp+1:]
-	if strings.Contains(rest, ";") {
-		return len(prefix)
-	}
-	for _, r := range rest {
-		if r != '#' && !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-			return len(prefix) // not an entity start (e.g. "a & b")
-		}
-	}
-	return amp
-}
-
-// wholeEntityOrRune returns the first entity (&...;) or rune of s.
-func wholeEntityOrRune(s string) string {
-	if strings.HasPrefix(s, "&") {
-		if semi := strings.Index(s, ";"); semi > 0 && semi <= 10 {
+// telegramTextToken measures one escaped text rune or entity without
+// allowing a cut through a UTF-8 sequence or an entity.
+func telegramTextToken(s string) (size, units int, space bool) {
+	if s[0] == '&' {
+		if semi := strings.IndexByte(s[:min(len(s), 41)], ';'); semi > 0 {
 			entity := s[:semi+1]
-			if entityBackoff(entity) == len(entity) {
-				return entity
+			if decoded := html.UnescapeString(entity); decoded != entity {
+				return len(entity), utf16Len(decoded), strings.TrimSpace(decoded) == ""
 			}
 		}
 	}
-	_, size := utf8.DecodeRuneInString(s)
-	return s[:size]
+	r, size := utf8.DecodeRuneInString(s)
+	if r > 0xFFFF {
+		return size, 2, false
+	}
+	return size, 1, unicode.IsSpace(r)
 }
 
 type mdRenderer struct {

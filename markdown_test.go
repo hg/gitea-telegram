@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"unicode"
+	"unicode/utf8"
 )
 
 type corpusAttachment struct {
@@ -266,43 +266,6 @@ func TestCorpusProperties(t *testing.T) {
 	}
 }
 
-// squashText strips tags, unescapes entities and drops all
-// whitespace, so chunk-boundary artifacts (dropped break separators,
-// mid-word hard cuts) do not affect content comparison.
-func squashText(s string) string {
-	plain := html.UnescapeString(reAnyTag.ReplaceAllString(s, ""))
-	var b strings.Builder
-	for _, r := range plain {
-		if !unicode.IsSpace(r) {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func assertSplitProperties(t *testing.T, original string, limit int) []string {
-	t.Helper()
-	chunks := splitTelegramText(original, limit)
-	if len(chunks) == 0 {
-		t.Fatal("no chunks")
-	}
-	var joined strings.Builder
-	for i, c := range chunks {
-		if utf16Len(c) > limit {
-			t.Errorf("chunk %d: %d units > limit %d", i, utf16Len(c), limit)
-		}
-		assertValidTelegramHTML(t, c)
-		if squashText(c) == "" {
-			t.Errorf("chunk %d is empty: %q", i, c)
-		}
-		joined.WriteString(c)
-	}
-	if got, want := squashText(joined.String()), squashText(original); got != want {
-		t.Errorf("content mismatch:\n got: %q\nwant: %q", got, want)
-	}
-	return chunks
-}
-
 func longCodeFence() string {
 	return markdownToTelegramHtml("```go\n" + strings.Repeat("x", 5000) + "\n```")
 }
@@ -366,117 +329,122 @@ func TestEmptyEntities(t *testing.T) {
 	}
 }
 
-func TestSplitTelegramTextProperties(t *testing.T) {
-	code := longCodeFence()
-	quote := longBlockquote()
-	cases := []struct {
-		name  string
-		in    string
-		limit int
-	}{
-		{"code fence 4096", code, 4096},
-		{"code fence small", code, 120},
-		{"blockquote 4096", quote, 4096},
-		{"blockquote small", quote, 80},
-		{"entities small", longEntities(), 60},
-		{"entities 4096", longEntities(), 4096},
-		{"nested mixed", markdownToTelegramHtml("# Title\n\n> outer **bold** " +
-			strings.Repeat("middle text ", 300) + "\n\n- " + strings.Repeat("item ", 300)), 200},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assertSplitProperties(t, tc.in, tc.limit)
-		})
-	}
-
-	// Regression checks: no empty <pre></pre> chunk and no tag with
-	// its space eaten (`<codeclass=...`) on continuation chunks.
-	for _, c := range assertSplitProperties(t, code, 120) {
-		if strings.Contains(c, "<pre></pre>") {
-			t.Errorf("empty pre chunk: %q", c)
-		}
-		if strings.Contains(c, "<codeclass") {
-			t.Errorf("tag space lost: %q", c)
-		}
-	}
-}
-
 func TestTruncateTelegramText(t *testing.T) {
 	inputs := map[string]string{
 		"code fence": longCodeFence(),
 		"blockquote": longBlockquote(),
 		"entities":   longEntities(),
+		"emoji":      strings.Repeat("🙂", 3000),
+		"nested":     strings.Repeat("<b>", 300) + strings.Repeat("word ", 1000) + strings.Repeat("</b>", 300),
 	}
 	for name, in := range inputs {
-		for _, limit := range []int{4096, 200, 120} {
-			out := truncateTelegramText(in, limit)
-			if utf16Len(out) > limit {
-				t.Errorf("%s limit %d: %d units", name, limit, utf16Len(out))
+		t.Run(name, func(t *testing.T) {
+			for _, limit := range []int{4096, 200, 120} {
+				assertTruncatedMessage(t, in, limit)
 			}
-			assertValidTelegramHTML(t, out)
-			if !strings.Contains(out, truncationMarker) {
-				t.Errorf("%s limit %d: marker missing in %q", name, limit, out[:min(len(out), 80)])
-			}
-			got := squashText(strings.Replace(out, truncationMarker, "", 1))
-			want := squashText(in)
-			if !strings.HasPrefix(want, got) {
-				t.Errorf("%s limit %d: truncated content is not a prefix of the original", name, limit)
-			}
-			if len(got) >= len(want) {
-				t.Errorf("%s limit %d: expected truncation, got full content", name, limit)
-			}
-		}
+		})
 	}
 	if got := truncateTelegramText("short <b>text</b>", 4096); got != "short <b>text</b>" {
 		t.Errorf("short text must be unchanged, got %q", got)
 	}
 }
 
-func TestSplitTelegramTextDeepNesting(t *testing.T) {
-	deep := strings.Repeat("<blockquote>", 300) + "deep " + strings.Repeat("word ", 500) +
-		strings.Repeat("</blockquote>", 300)
-	for _, limit := range []int{4096, 200, 120} {
-		assertSplitProperties(t, deep, limit)
+func assertTruncatedMessage(t *testing.T, in string, limit int) string {
+	t.Helper()
+	out := truncateTelegramText(in, limit)
+	if len(out) > 32768 || visibleUTF16Len(out) > limit {
+		t.Errorf("truncated message exceeds limits: %d raw bytes, %d visible units (limit %d)", len(out), visibleUTF16Len(out), limit)
 	}
-}
-
-func TestTruncateTelegramTextDeepNesting(t *testing.T) {
-	in := markdownToTelegramHtml(strings.Repeat("> ", 300) + "deep " + strings.Repeat("word ", 2000))
-	out := truncateTelegramText(in, 4096)
-	if utf16Len(out) > 4096 {
-		t.Errorf("truncated length %d > 4096", utf16Len(out))
+	if !utf8.ValidString(out) {
+		t.Fatal("truncation split a UTF-8 rune")
 	}
 	assertValidTelegramHTML(t, out)
-	if !strings.Contains(out, truncationMarker) {
-		t.Errorf("marker missing in %q", out[:min(len(out), 80)])
+	prefix, found := strings.CutSuffix(out, truncationMarker)
+	if !found {
+		t.Fatal("truncation marker missing after the formatted text")
 	}
-	if !strings.Contains(out, "deep") {
-		t.Errorf("truncated text has no content (tags-only first chunk): %q", out[:min(len(out), 80)])
+	got := html.UnescapeString(reAnyTag.ReplaceAllString(prefix, ""))
+	want := html.UnescapeString(reAnyTag.ReplaceAllString(in, ""))
+	if got == "" || got == want || !strings.HasPrefix(want, got) {
+		t.Error("truncated text is not a non-empty prefix of the original")
 	}
-	got := squashText(strings.Replace(out, truncationMarker, "", 1))
-	want := squashText(in)
-	if !strings.HasPrefix(want, got) || len(got) >= len(want) {
-		t.Errorf("truncated content is not a proper prefix of the original")
+	return out
+}
+
+func TestTruncateFullNotification(t *testing.T) {
+	commentType := int32(CommentTypeComment)
+	nt := &Notification{
+		RepoName:    "acme/widgets",
+		IssueIndex:  42,
+		IssueName:   "Something broke",
+		AuthorName:  strPtr("alice"),
+		CommentType: &commentType,
+	}
+	const body = "Длинный комментарий с текстом."
+	for name, comment := range map[string]string{
+		"plain":           strings.Repeat(body+" ", 400),
+		"intro line":      "Summary.\n" + strings.Repeat(body+" ", 400),
+		"intro paragraph": "Summary.\n\n" + strings.Repeat(body+" ", 400),
+		"unbroken tail":   "Summary.\n\n" + body + strings.Repeat("x", 5000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			nt.CommentText = &comment
+			msg := formatMessage(nt, "https://example.com/")
+			out := assertTruncatedMessage(t, msg.Text, 4096)
+			for _, want := range []string{"acme/widgets", "alice", "#42 «Something broke»", body} {
+				if !strings.Contains(out, want) {
+					t.Errorf("truncated notification lost %q", want)
+				}
+			}
+			if got := visibleUTF16Len(out); got < 4000 {
+				t.Errorf("truncation stopped at %d visible units; body was cut off early", got)
+			}
+		})
 	}
 }
 
-func TestSplitTelegramText(t *testing.T) {
-	long := "<b>head</b>\n\n" + strings.Repeat("word ", 3000)
-	chunks := splitTelegramText(long, 4096)
-	if len(chunks) < 2 {
-		t.Fatalf("expected multiple chunks, got %d", len(chunks))
+func TestTruncateTelegramTextUsesVisibleLength(t *testing.T) {
+	// Raw HTML is far longer than the limit, but visible text fits.
+	fits := strings.Repeat("<b>a</b>", 100)
+	if utf16Len(fits) <= 200 || visibleUTF16Len(fits) > 200 {
+		t.Fatalf("bad fixture: raw=%d visible=%d", utf16Len(fits), visibleUTF16Len(fits))
 	}
-	for i, c := range chunks {
-		if utf16Len(c) > 4096 {
-			t.Errorf("chunk %d too long: %d units", i, utf16Len(c))
-		}
-		assertValidTelegramHTML(t, c)
+	if got := truncateTelegramText(fits, 200); got != fits {
+		t.Errorf("message within visible-text limit was truncated")
 	}
-	joined := strings.Join(chunks, " ")
-	if !strings.Contains(joined, "word") {
-		t.Fatal("content lost in split")
+
+	// Each entity uses one visible unit. The cut must leave it intact.
+	const limit = 100
+	entities := strings.Repeat("&amp;", 150)
+	want := strings.Repeat("&amp;", limit-utf16Len(truncationMarker)) + truncationMarker
+	if got := assertTruncatedMessage(t, entities, limit); got != want {
+		t.Errorf("truncation did not fill the budget with complete entities: %q", got)
 	}
-	if got := splitTelegramText("short", 4096); len(got) != 1 || got[0] != "short" {
-		t.Fatalf("short text should not split: %v", got)
+}
+
+func TestTruncateTelegramTextUsesRawByteLimit(t *testing.T) {
+	const limit = 4096
+	link := `<a href="https://example.com/` + strings.Repeat("é", 128) + `">x</a>`
+	in := "<b>" + strings.Repeat(link+" ", 180) + "</b>"
+	if len(in) <= 32768 || utf16Len(in) > 32768 || visibleUTF16Len(in) > limit {
+		t.Fatal("fixture must exceed only the raw UTF-8 byte limit")
+	}
+	out := assertTruncatedMessage(t, in, limit)
+	if len(out) < 32768-2*len(link) || !strings.HasPrefix(out, "<b>"+link) {
+		t.Error("truncation should retain the formatted prefix that fits the raw-byte budget")
+	}
+
+	atLimit := strings.Repeat("<b>x</b>", limit) // exactly 32,768 raw bytes
+	if got := truncateTelegramText(atLimit, limit); got != atLimit {
+		t.Error("message exactly at both limits was truncated")
+	}
+}
+
+func TestTruncateTelegramTextPrefersNearbyWordBreak(t *testing.T) {
+	const limit = 120
+	head := "<b>" + strings.Repeat("x", limit-utf16Len(truncationMarker)-4) + "</b>"
+	in := head + " " + strings.Repeat("y", 100)
+	if got := assertTruncatedMessage(t, in, limit); got != head+truncationMarker {
+		t.Errorf("expected a clean cutoff before the last word: %q", got)
 	}
 }

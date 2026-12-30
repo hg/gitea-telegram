@@ -3,9 +3,8 @@ package main
 // Notification poll loop, message formatting and attachment handling
 // (the Markdown renderer lives in markdown.go).
 //
-// Over-long rendered messages are truncated to a single <=4096
-// UTF-16-unit message (marked) instead of failing every poll until
-// the 1-week query window expires.
+// Over-long rendered messages are truncated to one marked message
+// within Telegram's visible-text and raw HTML byte limits.
 
 import (
 	"context"
