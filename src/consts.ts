@@ -1,7 +1,16 @@
-import dotenv from "dotenv-flow";
 import { PoolConfig } from "pg";
 
-dotenv.config();
+// Load .env.local before .env so local values win; loadEnvFile
+// never overrides variables already set in the process environment.
+for (const path of [".env.local", ".env"]) {
+  try {
+    process.loadEnvFile(path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw e;
+    }
+  }
+}
 
 export const gitea = process.env.GITEA_URL || "";
 
