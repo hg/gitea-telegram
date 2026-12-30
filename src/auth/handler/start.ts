@@ -1,12 +1,17 @@
 import { msgInvalidChatId } from "../../messages";
 import { gitea, oauth } from "../../consts";
-import { Request, Response } from "express";
+import type { ServerResponse } from "http";
 import { createState } from "../security";
 
-export async function startHandler(req: Request<{ chatId?: string }>, res: Response) {
-  const chatId = Number(req.params.chatId);
+function sendText(res: ServerResponse, status: number, text: string) {
+  res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+  res.end(text);
+}
+
+export async function startHandler(chatIdParam: string, res: ServerResponse) {
+  const chatId = Number(chatIdParam);
   if (!chatId) {
-    res.status(400).send(msgInvalidChatId);
+    sendText(res, 400, msgInvalidChatId);
     return;
   }
 
@@ -17,5 +22,6 @@ export async function startHandler(req: Request<{ chatId?: string }>, res: Respo
     state: createState(chatId),
   });
 
-  res.redirect(`${gitea}login/oauth/authorize?${search}`);
+  res.writeHead(302, { location: `${gitea}login/oauth/authorize?${search}` });
+  res.end();
 }

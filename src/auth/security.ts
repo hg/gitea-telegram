@@ -40,6 +40,11 @@ export function getChatIdFromState(stateStr: string): number | null {
   const validHmac = hmac().update(jsonBase64).digest();
   const hmacBuf = Buffer.from(hmacStr, "base64");
 
+  if (validHmac.length !== hmacBuf.length) {
+    console.error("invalid state: invalid hmac length", hmacStr);
+    return null;
+  }
+
   const eq = crypto.timingSafeEqual(validHmac, hmacBuf);
   if (!eq) {
     console.error("invalid state: invalid hmac", hmacStr);

@@ -56,7 +56,7 @@ import { saveComment } from "./db/saveComment";
 import { getEditCommentInfo } from "./db/getEditCommentInfo";
 import { findComment } from "./db/findComment";
 import { fixTokenOwner } from "./db/fixTokenOwner";
-import { startAuthServer } from "./auth/server";
+import { startAuthServer, stopAuthServer } from "./auth/server";
 import { ChatSetting } from "./settings";
 import { toggleSetting } from "./db/toggleSetting";
 
@@ -500,6 +500,9 @@ async function stop() {
 
   console.info("stopping telegram bot");
   bot.stop();
+
+  console.info("stopping auth server");
+  stopAuthServer();
 
   console.info("stopping pg pool");
   await pool.end();

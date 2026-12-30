@@ -1,4 +1,3 @@
-import { EmptyObject } from "../../types";
 import {
   msgGiteaAuthFailed,
   msgGiteaCodeEmpty,
@@ -8,27 +7,25 @@ import {
 import { GiteaApi } from "../../gitea";
 import { gitea, oauth } from "../../consts";
 import { subscribeUser } from "../../app";
-import { Request, Response } from "express";
+import type { ServerResponse } from "http";
 import { getChatIdFromState } from "../security";
 
-interface LoginQuery {
-  code?: string;
-  state?: string;
+function sendText(res: ServerResponse, status: number, text: string) {
+  res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+  res.end(text);
 }
 
-export async function loginHandler(
-  req: Request<EmptyObject, string, EmptyObject, LoginQuery>,
-  res: Response,
-) {
-  const { code, state } = req.query;
+export async function loginHandler(query: URLSearchParams, res: ServerResponse) {
+  const code = query.get("code");
+  const state = query.get("state");
   if (!code || !state) {
-    res.status(400).send(msgGiteaCodeEmpty);
+    sendText(res, 400, msgGiteaCodeEmpty);
     return;
   }
 
   const chatId = getChatIdFromState(state);
   if (!chatId) {
-    res.status(400).send(msgInvalidChatId);
+    sendText(res, 400, msgInvalidChatId);
     return;
   }
 
@@ -43,20 +40,21 @@ export async function loginHandler(
     }));
   } catch (e) {
     console.error("could not exchange oauth code for token", e);
-    res.status(500).send(msgGiteaAuthFailed);
+    sendText(res, 500, msgGiteaAuthFailed);
     return;
   }
 
   if (!access_token) {
-    res.status(500).send(msgGiteaAuthFailed);
+    sendText(res, 500, msgGiteaAuthFailed);
     return;
   }
 
   try {
     await subscribeUser(access_token, chatId);
-    res.redirect(gitea);
+    res.writeHead(302, { location: gitea });
+    res.end();
   } catch (e) {
     console.error("could not subscribe user", e);
-    res.status(500).send(msgRequestFailed);
+    sendText(res, 500, msgRequestFailed);
   }
 }
