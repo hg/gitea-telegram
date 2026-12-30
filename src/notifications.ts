@@ -1,4 +1,5 @@
 import { Markup, Telegraf, TelegramError } from "telegraf";
+import { marked } from "marked";
 import {
   FindNotificationsResult,
   getNotifications,
@@ -75,137 +76,237 @@ function stripTags(text: string): string {
 }
 
 // Convert a Gitea-flavored markdown comment (which may also carry
-// inline HTML such as <details>) to Telegram HTML parse_mode, so
-// plain text stays plain text and only actual code becomes <pre>.
-// Protected spans (code, generated tags) are stashed as
-// numbered placeholders so escaping and markdown passes cannot
-// mangle them. Unmatched markdown characters are left literal,
-// which is safe in HTML mode.
-function markdownToTelegramHtml(raw: string): string {
-  const stashBin: string[] = [];
-  const stash = (html: string) => {
-    stashBin.push(html);
-    return `\u0000${stashBin.length - 1}\u0000`;
-  };
+// inline HTML such as <details>) to Telegram HTML parse_mode using
+// marked's GFM lexer (Gitea itself uses goldmark; marked is the
+// closest JS equivalent). Plain text stays plain text, only actual
+// code becomes <pre>. Raw HTML from the comment is dropped except
+// for a small safe mapping, and everything else is escaped, so
+// unbalanced user HTML cannot break Telegram entity parsing.
+type MdToken = {
+  type: string;
+  text?: string;
+  tokens?: MdToken[];
+  items?: MdToken[];
+  header?: MdToken[];
+  rows?: MdToken[][];
+  ordered?: boolean;
+  start?: number | string;
+  loose?: boolean;
+  task?: boolean;
+  checked?: boolean;
+  lang?: string;
+  href?: string;
+  [key: string]: unknown;
+};
 
-  let text = raw
-    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code: string) =>
-      stash(`<pre>${escapeHtml(code.replace(/\n$/, ""))}</pre>`)
-    )
-    .replace(/`([^`\n]+)`/g, (_m, code: string) =>
-      stash(`<code>${escapeHtml(code)}</code>`)
-    )
-    .replace(
-      /<((?:[a-z][a-z0-9+.-]*):\/\/[^>\s]+|[\w.-]+@[\w.-]+\.[a-z]{2,})>/gi,
-      "$1"
-    )
-    .replace(/<details\b[^>]*>/gi, () => stash("<blockquote>"))
-    .replace(/<\/details\s*>/gi, () => stash("</blockquote>"))
-    .replace(
-      /<summary\b[^>]*>([\s\S]*?)<\/summary>/gi,
-      (_m, inner: string) =>
-        // Summary gets its own line inside the quote, even when
-        // the source HTML puts the content right after it.
-        `${stash(`<b>${escapeHtml(stripTags(inner))}</b>`)}\n`
-    )
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/?(p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, "\n")
-    .replace(/<\/?[a-zA-Z][^>]*>/g, "");
+function inlineText(tokens?: MdToken[]): string {
+  return (tokens ?? [])
+    .map((tok) => {
+      if (tok.type === "html") return "";
+      if (tok.tokens?.length) return inlineText(tok.tokens);
+      return tok.text ?? "";
+    })
+    .join("");
+}
 
-  const out: string[] = [];
-  let quoteBuffer: string[] = [];
-  let codeBuffer: string[] = [];
-  const flushQuote = () => {
-    if (quoteBuffer.length) {
-      out.push(
-        `${stash("<blockquote>")}${quoteBuffer.join("\n")}${stash(
-          "</blockquote>"
-        )}`
-      );
-      quoteBuffer = [];
-    }
-  };
-  const flushCode = () => {
-    if (codeBuffer.length) {
-      out.push(stash(`<pre>${escapeHtml(codeBuffer.join("\n"))}</pre>`));
-      codeBuffer = [];
-    }
-  };
+function inlineHtml(html: string): string {
+  const lower = html.toLowerCase();
+  if (/^<br\b/.test(lower)) return "\n";
+  if (/^<details\b/.test(lower)) return "<blockquote>";
+  if (/^<\/details/.test(lower)) return "</blockquote>";
+  if (/^<summary\b/.test(lower)) return "<b>";
+  if (/^<\/summary/.test(lower)) return "</b>\n";
+  return "";
+}
 
-  for (const line of text.split("\n")) {
-    const indented = line.match(/^(?: {4}|\t)(.*)$/);
-    if (indented) {
-      flushQuote();
-      codeBuffer.push(indented[1]);
-      continue;
-    }
-    flushCode();
-
-    const quote = line.match(/^>\s?(.*)$/);
-    if (quote) {
-      quoteBuffer.push(quote[1]);
-      continue;
-    }
-    flushQuote();
-
-    const heading = line.match(/^#{1,6}\s+(.*)$/);
-    if (heading) {
-      out.push(`${stash("<b>")}${heading[1]}${stash("</b>")}`);
-      continue;
-    }
-
-    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-      out.push("──────────");
-      continue;
-    }
-
-    const task = line.match(/^\s*[-*+]\s+\[(x|X| )\]\s+(.*)$/);
-    if (task) {
-      out.push(`${task[1] === " " ? "☐" : "☑"} ${task[2]}`);
-      continue;
-    }
-
-    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-    if (bullet) {
-      out.push(`• ${bullet[1]}`);
-      continue;
-    }
-
-    if (/^\s*\|.*\|\s*$/.test(line)) {
-      const cells = line
-        .trim()
-        .replace(/^\||\|$/g, "")
-        .split("|")
-        .map((cell) => cell.trim());
-      if (!cells.every((cell) => /^:?-{1,}:?$/.test(cell))) {
-        out.push(cells.join(" · "));
+function renderInline(tokens?: MdToken[]): string {
+  return (tokens ?? [])
+    .map((tok) => {
+      switch (tok.type) {
+        case "strong":
+          return `<b>${renderInline(tok.tokens)}</b>`;
+        case "em":
+          return `<i>${renderInline(tok.tokens)}</i>`;
+        case "del":
+          return `<s>${renderInline(tok.tokens)}</s>`;
+        case "codespan":
+          return `<code>${escapeHtml(tok.text ?? "")}</code>`;
+        case "link":
+          return `<a href="${escapeAttr(tok.href ?? "")}">${renderInline(
+            tok.tokens
+          )}</a>`;
+        case "image": {
+          const label =
+            inlineText(tok.tokens) || tok.href || "";
+          return `<a href="${escapeAttr(tok.href ?? "")}">${escapeHtml(
+            label
+          )}</a>`;
+        }
+        case "break":
+          return "\n";
+        case "html":
+          return inlineHtml(tok.text ?? "");
+        case "text":
+          return tok.tokens?.length
+            ? renderInline(tok.tokens)
+            : escapeHtml(tok.text ?? "");
+        default:
+          return tok.tokens
+            ? renderInline(tok.tokens)
+            : escapeHtml(tok.text ?? "");
       }
-      continue;
-    }
+    })
+    .join("");
+}
 
-    out.push(line);
+function renderPreTable(rows: string[][]): string | null {
+  if (!rows.length) return null;
+  const cols = Math.max(...rows.map((r) => r.length));
+  const widths: number[] = [];
+  for (let i = 0; i < cols; i++) {
+    widths.push(Math.max(...rows.map((r) => (r[i] ?? "").length)));
   }
-  flushCode();
-  flushQuote();
-  text = out.join("\n");
-
-  text = escapeHtml(text).replace(
-    /\[([^\]]+)\]\(((?:[^()]+|\([^()]*\))*)\)/g,
-    (_m, label: string, url: string) =>
-      `<a href="${url.replaceAll('"', "&quot;")}">${label}</a>`
+  const total = widths.reduce((a, b) => a + b, 0) + (cols - 1) * 2;
+  if (total > 72) return null;
+  const lines = rows.map((row) =>
+    row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()
   );
+  return `<pre>${escapeHtml(lines.join("\n"))}</pre>`;
+}
 
-  text = text
-    .replace(/\*\*([\s\S]+?)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[^\w])__([\s\S]+?)__(?![\w])/gm, "$1<b>$2</b>")
-    .replace(/~~([\s\S]+?)~~/g, "<s>$1</s>")
-    .replace(/\*([^*\n]+)\*/g, "<i>$1</i>")
-    .replace(/(^|[^\w])_([^_]+?)_(?![\w])/gm, "$1<i>$2</i>");
+function renderTable(tok: MdToken): string {
+  const textRows = [
+    (tok.header ?? []).map((c) => inlineText(c.tokens)),
+    ...(tok.rows ?? []).map((r) => r.map((c) => inlineText(c.tokens))),
+  ];
+  const pre = renderPreTable(textRows);
+  if (pre) return pre;
+  const formatted = [
+    (tok.header ?? []).map((c) => renderInline(c.tokens)),
+    ...(tok.rows ?? []).map((r) => r.map((c) => renderInline(c.tokens))),
+  ];
+  return formatted.map((r) => r.join(" · ")).join("\n");
+}
 
-  return text
-    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => stashBin[Number(i)] ?? "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+function renderList(tok: MdToken): string {
+  const lines: string[] = [];
+  (tok.items ?? []).forEach((item, idx) => {
+    const checkbox = (item.tokens ?? []).find(
+      (t) => t.type === "checkbox"
+    );
+    const body = renderBlocks(
+      (item.tokens ?? []).filter((t) => t.type !== "checkbox"),
+      item.loose ? "\n\n" : "\n"
+    );
+    let marker: string;
+    if (item.task) {
+      marker = checkbox?.checked ? "☑ " : "☐ ";
+    } else if (tok.ordered) {
+      const parsed = parseInt(String(tok.start), 10);
+      const start = Number.isNaN(parsed) ? 1 : parsed;
+      marker = `${start + idx}. `;
+    } else {
+      marker = "• ";
+    }
+    const [first, ...rest] = body.split("\n");
+    lines.push(
+      marker +
+        first +
+        (rest.length
+          ? "\n" + rest.map((l) => (l ? "  " + l : l)).join("\n")
+          : "")
+    );
+  });
+  return lines.join("\n");
+}
+
+function renderHtmlBlock(rawHtml: string): string {
+  const text = rawHtml.trim();
+  if (/<details\b/i.test(text)) {
+    const summary = text.match(
+      /<summary[^>]*>([\s\S]*?)<\/summary>/i
+    )?.[1];
+    const inner = text
+      .replace(/<details\b[^>]*>/i, "")
+      .replace(/<\/details\s*>/i, "")
+      .replace(/<summary[^>]*>[\s\S]*?<\/summary>/i, "");
+    const head = summary
+      ? `<b>${escapeHtml(stripTags(summary))}</b>\n`
+      : "";
+    return `<blockquote>${head}${markdownToTelegramHtml(
+      inner
+    )}</blockquote>`;
+  }
+  if (/<table\b/i.test(text)) {
+    const rows: string[][] = [];
+    for (const tr of text.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [
+        ...tr[1].matchAll(/<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi),
+      ].map((c) => stripTags(c[1]).replace(/\s+/g, " ").trim());
+      if (cells.length) rows.push(cells);
+    }
+    if (rows.length) {
+      const pre = renderPreTable(rows);
+      if (pre) return pre;
+      return escapeHtml(
+        rows.map((r) => r.join(" · ")).join("\n")
+      );
+    }
+  }
+  const cleaned = escapeHtml(
+    stripTags(
+      text
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/?(p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, "\n")
+    )
+  );
+  return cleaned.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function renderBlock(tok: MdToken): string {
+  switch (tok.type) {
+    case "space":
+    case "def":
+      return "";
+    case "paragraph":
+      return renderInline(tok.tokens);
+    case "heading":
+      return `<b>${renderInline(tok.tokens)}</b>`;
+    case "code": {
+      const lang =
+        tok.lang && /^[a-zA-Z0-9_-]+$/.test(tok.lang) ? tok.lang : "";
+      const inner = escapeHtml(tok.text ?? "");
+      return lang
+        ? `<pre><code class="language-${lang}">${inner}</code></pre>`
+        : `<pre>${inner}</pre>`;
+    }
+    case "blockquote":
+      return `<blockquote>${renderBlocks(tok.tokens ?? [])}</blockquote>`;
+    case "list":
+      return renderList(tok);
+    case "table":
+      return renderTable(tok);
+    case "hr":
+      return "──────────";
+    case "html":
+      return renderHtmlBlock(tok.text ?? "");
+    default:
+      return renderInline([tok]);
+  }
+}
+
+function renderBlocks(tokens: MdToken[], joiner = "\n\n"): string {
+  const parts: string[] = [];
+  for (const tok of tokens) {
+    const rendered = renderBlock(tok);
+    if (rendered) parts.push(rendered);
+  }
+  return parts.join(joiner);
+}
+
+function markdownToTelegramHtml(raw: string): string {
+  const tokens = marked.lexer(raw) as unknown as MdToken[];
+  return renderBlocks(tokens).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function formatHeader(nt: FindNotificationsResult) {
