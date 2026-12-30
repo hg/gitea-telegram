@@ -37,12 +37,7 @@ import {
   msgUserNotFound,
   msgUserSettings,
 } from "./messages";
-import {
-  allowedGiteaUsernames,
-  gitea,
-  giteaAuth,
-  telegramToken,
-} from "./consts";
+import { allowedGiteaUsernames, gitea, giteaAuth, telegramToken } from "./consts";
 import { randomId, sleep } from "./util";
 import { GiteaApi } from "./gitea";
 import { saveToken } from "./db/saveToken";
@@ -56,10 +51,7 @@ import { getIssueForComment } from "./db/getIssue";
 import { findSubscriptions } from "./db/findSubscriptions";
 import { startNotifications, stopNotifications } from "./notifications";
 import { updateHolidays } from "./time";
-import {
-  CommentReceiversResult,
-  getCommentReceivers,
-} from "./db/getCommentReceivers";
+import { CommentReceiversResult, getCommentReceivers } from "./db/getCommentReceivers";
 import { saveComment } from "./db/saveComment";
 import { getEditCommentInfo } from "./db/getEditCommentInfo";
 import { findComment } from "./db/findComment";
@@ -122,10 +114,7 @@ export async function subscribeUser(authToken: string, chatId: number) {
 
 async function getHelp(ctx: Context) {
   const commands = await ctx.telegram.getMyCommands();
-  const help = commands.reduce(
-    (acc, val) => `${acc}/${val.command} — ${val.description}\n`,
-    ""
-  );
+  const help = commands.reduce((acc, val) => `${acc}/${val.command} — ${val.description}\n`, "");
   return ctx.reply(help);
 }
 
@@ -183,11 +172,8 @@ bot.action(/stopIssue (\d+) (\d+)/, async (ctx) => {
     await ctx.reply(
       msgStopwatchStopped(issue.name),
       Markup.inlineKeyboard([
-        Markup.button.callback(
-          msgBeginIssue,
-          `startIssue ${userId} ${issueId}`
-        ),
-      ])
+        Markup.button.callback(msgBeginIssue, `startIssue ${userId} ${issueId}`),
+      ]),
     );
   } catch (e) {
     console.error("could not stop stopwatch", e);
@@ -223,7 +209,7 @@ bot.action(/startIssue (\d+) (\d+)/, async (ctx) => {
       msgStopwatchStarted(issue.name),
       Markup.inlineKeyboard([
         Markup.button.callback(msgStopIssue, `stopIssue ${userId} ${issueId}`),
-      ])
+      ]),
     );
   } catch (e) {
     console.error("could not start stopwatch", e);
@@ -281,7 +267,7 @@ bot.command("unsubscribe", async (ctx) => {
   }
 
   const buttons = users.map((user) =>
-    Markup.button.callback(user.user_name, `unsubUser ${user.user_id}`)
+    Markup.button.callback(user.user_name, `unsubUser ${user.user_id}`),
   );
 
   await ctx.reply(msgChooseUserToUnsub, Markup.inlineKeyboard(buttons));
@@ -353,11 +339,8 @@ async function subscriptionSettings(ctx: Context, userId: number) {
   return ctx.reply(
     msgUserSettings(user.name),
     Markup.inlineKeyboard([
-      Markup.button.callback(
-        msgTimeOffNotifications,
-        `toggle ${userId} notify_always`
-      ),
-    ])
+      Markup.button.callback(msgTimeOffNotifications, `toggle ${userId} notify_always`),
+    ]),
   );
 }
 
@@ -387,7 +370,7 @@ bot.command("settings", async (ctx) => {
   }
 
   const keys = subscriptions.map((sub) =>
-    Markup.button.callback(`@${sub.user_name}`, `settings-user ${sub.user_id}`)
+    Markup.button.callback(`@${sub.user_name}`, `settings-user ${sub.user_id}`),
   );
   await ctx.reply(msgChooseSubscription, Markup.inlineKeyboard(keys));
 });
@@ -489,15 +472,9 @@ bot.on("text", async (ctx) => {
   async function editMessage(receivers: CommentReceiversResult[]) {
     const msg = msgCommentSaved(
       response.html_url,
-      receivers.map((r) => r.user_name)
+      receivers.map((r) => r.user_name),
     );
-    await ctx.telegram.editMessageText(
-      reply.chat.id,
-      reply.message_id,
-      undefined,
-      msg,
-      extra
-    );
+    await ctx.telegram.editMessageText(reply.chat.id, reply.message_id, undefined, msg, extra);
   }
 
   // В gitea уведомления о комментариях не создаются в контексте пришедшего запроса.

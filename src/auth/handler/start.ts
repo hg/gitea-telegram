@@ -3,10 +3,7 @@ import { gitea, oauth } from "../../consts";
 import { Request, Response } from "express";
 import { createState } from "../security";
 
-export async function startHandler(
-  req: Request<{ chatId?: string }>,
-  res: Response
-) {
+export async function startHandler(req: Request<{ chatId?: string }>, res: Response) {
   const chatId = Number(req.params.chatId);
   if (!chatId) {
     res.status(400).send(msgInvalidChatId);

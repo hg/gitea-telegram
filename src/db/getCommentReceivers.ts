@@ -14,9 +14,6 @@ const sqlGetCommentReceivers = `
 `;
 
 export async function getCommentReceivers(commentId: number) {
-  const { rows } = await pool.query<CommentReceiversResult>(
-    sqlGetCommentReceivers,
-    [commentId]
-  );
+  const { rows } = await pool.query<CommentReceiversResult>(sqlGetCommentReceivers, [commentId]);
   return rows;
 }

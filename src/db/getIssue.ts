@@ -19,10 +19,8 @@ const sqlGetMessageForComment = `
 `;
 
 export async function getIssueForComment(
-  originalMessageId: number
+  originalMessageId: number,
 ): Promise<IssueForCommentResult | undefined> {
-  const res = await pool.query<IssueForCommentResult>(sqlGetMessageForComment, [
-    originalMessageId,
-  ]);
+  const res = await pool.query<IssueForCommentResult>(sqlGetMessageForComment, [originalMessageId]);
   return res.rows[0];
 }

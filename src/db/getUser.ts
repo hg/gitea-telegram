@@ -15,9 +15,7 @@ const sqlGetUser = `
     WHERE usr.id = $1
 `;
 
-export async function getUser(
-  userId: number
-): Promise<GetUserResult | undefined> {
+export async function getUser(userId: number): Promise<GetUserResult | undefined> {
   const { rows } = await pool.query<GetUserResult>(sqlGetUser, [userId]);
   return rows[0];
 }

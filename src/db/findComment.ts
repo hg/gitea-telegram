@@ -19,11 +19,7 @@ const sqlFindComment = `
     WHERE comment.id = $1
 `;
 
-export async function findComment(
-  commentId: number
-): Promise<FindCommentResult | undefined> {
-  const { rows } = await pool.query<FindCommentResult>(sqlFindComment, [
-    commentId,
-  ]);
+export async function findComment(commentId: number): Promise<FindCommentResult | undefined> {
+  const { rows } = await pool.query<FindCommentResult>(sqlFindComment, [commentId]);
   return rows[0];
 }

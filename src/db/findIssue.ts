@@ -19,9 +19,7 @@ const sqlFindIssue = `
     WHERE issue.id = $1
 `;
 
-export async function findIssue(
-  issueId: number
-): Promise<FindIssueResult | undefined> {
+export async function findIssue(issueId: number): Promise<FindIssueResult | undefined> {
   const { rows } = await pool.query<FindIssueResult>(sqlFindIssue, [issueId]);
   return rows[0];
 }

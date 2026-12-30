@@ -94,7 +94,7 @@ function makeRequest<Request, Response>(
   authToken: string,
   method: string,
   path: string,
-  body?: Request
+  body?: Request,
 ): Promise<Response> {
   if (!path.startsWith("/")) {
     path = "/" + path;
@@ -128,9 +128,7 @@ function makeRequest<Request, Response>(
         // "success" replies and skipped fallbacks.
         if (response.statusCode && response.statusCode >= 400) {
           reject(
-            new Error(
-              `gitea api ${method} ${path} failed with ${response.statusCode}: ${raw}`
-            )
+            new Error(`gitea api ${method} ${path} failed with ${response.statusCode}: ${raw}`),
           );
           return;
         }
@@ -163,33 +161,17 @@ function makeRequest<Request, Response>(
 }
 
 export class GiteaApi {
-  static startStopwatch({
-    token,
-    owner,
-    repo,
-    issueIndex,
-  }: StartStopwatchRequest) {
+  static startStopwatch({ token, owner, repo, issueIndex }: StartStopwatchRequest) {
     const path = `/api/v1/repos/${owner}/${repo}/issues/${issueIndex}/stopwatch/start`;
     return makeRequest(`token ${token}`, "POST", path);
   }
 
-  static stopStopwatch({
-    token,
-    owner,
-    repo,
-    issueIndex,
-  }: StartStopwatchRequest) {
+  static stopStopwatch({ token, owner, repo, issueIndex }: StartStopwatchRequest) {
     const path = `/api/v1/repos/${owner}/${repo}/issues/${issueIndex}/stopwatch/stop`;
     return makeRequest(`token ${token}`, "POST", path);
   }
 
-  static unsubIssue({
-    issueIndex,
-    owner,
-    project,
-    token,
-    user,
-  }: GiteaUnsubIssueRequest) {
+  static unsubIssue({ issueIndex, owner, project, token, user }: GiteaUnsubIssueRequest) {
     const path = `/api/v1/repos/${owner}/${project}/issues/${issueIndex}/subscriptions/${user}`;
     return makeRequest(`token ${token}`, "DELETE", path);
   }
@@ -263,11 +245,7 @@ export class GiteaApi {
         // resolving their HTML body as if it were the file.
         if (response.statusCode && response.statusCode >= 300) {
           response.resume();
-          reject(
-            new Error(
-              `download ${url} failed with ${response.statusCode}`
-            )
-          );
+          reject(new Error(`download ${url} failed with ${response.statusCode}`));
           return;
         }
         const chunks: Uint8Array[] = [];
@@ -276,7 +254,7 @@ export class GiteaApi {
           resolve({
             buffer: Buffer.concat(chunks),
             contentType: response.headers["content-type"],
-          })
+          }),
         );
         response.on("error", (err) => reject(err));
       }).on("error", reject);

@@ -18,8 +18,7 @@ export const oauth = {
   redirectUrl: `${gitea}telegram-notifications/login`,
 };
 
-export const notificationCheckMs =
-  Number(process.env.NOTIFICATION_CHECK_PERIOD) || 10_000;
+export const notificationCheckMs = Number(process.env.NOTIFICATION_CHECK_PERIOD) || 10_000;
 
 export const poolConfig: PoolConfig = {
   host: process.env.DB_HOST,

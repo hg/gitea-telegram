@@ -58,9 +58,7 @@ export function loadHolidays(): Promise<Holiday[]> {
     https.get(url, (response) => {
       const chunks: Uint8Array[] = [];
       response.on("data", (chunk) => chunks.push(chunk));
-      response.on("end", () =>
-        processResult(Buffer.concat(chunks)).then(resolve).catch(reject)
-      );
+      response.on("end", () => processResult(Buffer.concat(chunks)).then(resolve).catch(reject));
       response.on("error", (err) => reject(err));
     });
   });

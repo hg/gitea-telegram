@@ -44,10 +44,7 @@ export function isTimeOff() {
   // Google all-day events: end date is exclusive.
   const today = now.toPlainDate();
   for (const { from, to, title } of holidays) {
-    if (
-      Temporal.PlainDate.compare(today, from) >= 0 &&
-      Temporal.PlainDate.compare(today, to) < 0
-    ) {
+    if (Temporal.PlainDate.compare(today, from) >= 0 && Temporal.PlainDate.compare(today, to) < 0) {
       console.debug("holiday found", title);
       return true;
     }

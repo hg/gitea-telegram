@@ -8,7 +8,7 @@ const columns: Record<ChatSetting, string> = {
 export async function toggleSetting(
   chatId: number,
   userId: number,
-  setting: ChatSetting
+  setting: ChatSetting,
 ): Promise<boolean | null> {
   const column = columns[setting];
 

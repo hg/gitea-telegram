@@ -5,15 +5,7 @@ const sqlSaveComment = `
     VALUES ($1, $2, $3)
 `;
 
-export async function saveComment(
-  commentMsgId: number,
-  origMsgId: number,
-  commentId: number
-) {
-  const { rowCount } = await pool.query(sqlSaveComment, [
-    commentMsgId,
-    origMsgId,
-    commentId,
-  ]);
+export async function saveComment(commentMsgId: number, origMsgId: number, commentId: number) {
+  const { rowCount } = await pool.query(sqlSaveComment, [commentMsgId, origMsgId, commentId]);
   return rowCount === 1;
 }

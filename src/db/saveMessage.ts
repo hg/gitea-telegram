@@ -5,15 +5,7 @@ const sqlSaveMessage = `
     VALUES ($1, $2, $3)
 `;
 
-export async function saveMessage(
-  messageId: number,
-  chatId: number,
-  notificationId: number
-) {
-  const res = await pool.query(sqlSaveMessage, [
-    messageId,
-    chatId,
-    notificationId,
-  ]);
+export async function saveMessage(messageId: number, chatId: number, notificationId: number) {
+  const res = await pool.query(sqlSaveMessage, [messageId, chatId, notificationId]);
   return res.rowCount === 1;
 }

@@ -13,9 +13,7 @@ const sqlFindUser = `
     WHERE $1 LIKE '%' || token_last_eight
 `;
 
-export async function findUser(
-  token: string
-): Promise<FindUserResult | undefined> {
+export async function findUser(token: string): Promise<FindUserResult | undefined> {
   const res = await pool.query<FindUserResult>(sqlFindUser, [token]);
   return res.rows[0];
 }

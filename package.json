@@ -16,7 +16,7 @@
   "scripts": {
     "start": "pnpm build && node app.js",
     "build": "node build.mjs",
-    "fmt": "prettier --write src"
+    "fmt": "oxfmt src"
   },
   "devDependencies": {
     "@types/dotenv-flow": "^3.2.0",
@@ -24,15 +24,10 @@
     "@types/node": "^26.6.12",
     "@types/pg": "^7.14.11",
     "esbuild": "^0.28.2",
-    "prettier": "^2.7.0",
+    "oxfmt": "^0.85.0",
     "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=26.0.0"
-  },
-  "prettier": {
-    "arrowParens": "always",
-    "trailingComma": "es5",
-    "endOfLine": "lf"
   }
 }

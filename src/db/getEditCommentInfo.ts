@@ -19,11 +19,10 @@ const sqlGetEditCommentInfo = `
 `;
 
 export async function getEditCommentInfo(
-  commentMsgId: number
+  commentMsgId: number,
 ): Promise<GetEditCommentInfoResult | undefined> {
-  const { rows } = await pool.query<GetEditCommentInfoResult>(
-    sqlGetEditCommentInfo,
-    [commentMsgId]
-  );
+  const { rows } = await pool.query<GetEditCommentInfoResult>(sqlGetEditCommentInfo, [
+    commentMsgId,
+  ]);
   return rows[0];
 }

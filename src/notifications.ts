@@ -1,9 +1,6 @@
 import { Markup, Telegraf, TelegramError, Types } from "telegraf";
 import { marked } from "marked";
-import {
-  FindNotificationsResult,
-  getNotifications,
-} from "./db/getNotifications";
+import { FindNotificationsResult, getNotifications } from "./db/getNotifications";
 import { gitea, notificationCheckMs, telegramToken } from "./consts";
 import { msgBeginIssue, msgUnsubIssue } from "./messages";
 import { GiteaApi } from "./gitea";
@@ -60,10 +57,7 @@ function formatType(nt: FindNotificationsResult) {
 }
 
 function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function escapeAttr(text: string): string {
@@ -131,28 +125,19 @@ function renderInline(tokens?: MdToken[]): string {
         case "codespan":
           return `<code>${escapeHtml(tok.text ?? "")}</code>`;
         case "link":
-          return `<a href="${escapeAttr(tok.href ?? "")}">${renderInline(
-            tok.tokens
-          )}</a>`;
+          return `<a href="${escapeAttr(tok.href ?? "")}">${renderInline(tok.tokens)}</a>`;
         case "image": {
-          const label =
-            inlineText(tok.tokens) || tok.href || "";
-          return `<a href="${escapeAttr(tok.href ?? "")}">${escapeHtml(
-            label
-          )}</a>`;
+          const label = inlineText(tok.tokens) || tok.href || "";
+          return `<a href="${escapeAttr(tok.href ?? "")}">${escapeHtml(label)}</a>`;
         }
         case "break":
           return "\n";
         case "html":
           return inlineHtml(tok.text ?? "");
         case "text":
-          return tok.tokens?.length
-            ? renderInline(tok.tokens)
-            : escapeHtml(tok.text ?? "");
+          return tok.tokens?.length ? renderInline(tok.tokens) : escapeHtml(tok.text ?? "");
         default:
-          return tok.tokens
-            ? renderInline(tok.tokens)
-            : escapeHtml(tok.text ?? "");
+          return tok.tokens ? renderInline(tok.tokens) : escapeHtml(tok.text ?? "");
       }
     })
     .join("");
@@ -168,7 +153,10 @@ function renderPreTable(rows: string[][]): string | null {
   const total = widths.reduce((a, b) => a + b, 0) + (cols - 1) * 2;
   if (total > 72) return null;
   const lines = rows.map((row) =>
-    row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()
+    row
+      .map((cell, i) => cell.padEnd(widths[i]))
+      .join("  ")
+      .trimEnd(),
   );
   return `<pre>${escapeHtml(lines.join("\n"))}</pre>`;
 }
@@ -190,12 +178,10 @@ function renderTable(tok: MdToken): string {
 function renderList(tok: MdToken): string {
   const lines: string[] = [];
   (tok.items ?? []).forEach((item, idx) => {
-    const checkbox = (item.tokens ?? []).find(
-      (t) => t.type === "checkbox"
-    );
+    const checkbox = (item.tokens ?? []).find((t) => t.type === "checkbox");
     const body = renderBlocks(
       (item.tokens ?? []).filter((t) => t.type !== "checkbox"),
-      item.loose ? "\n\n" : "\n"
+      item.loose ? "\n\n" : "\n",
     );
     let marker: string;
     if (item.task) {
@@ -209,11 +195,7 @@ function renderList(tok: MdToken): string {
     }
     const [first, ...rest] = body.split("\n");
     lines.push(
-      marker +
-        first +
-        (rest.length
-          ? "\n" + rest.map((l) => (l ? "  " + l : l)).join("\n")
-          : "")
+      marker + first + (rest.length ? "\n" + rest.map((l) => (l ? "  " + l : l)).join("\n") : ""),
     );
   });
   return lines.join("\n");
@@ -222,42 +204,32 @@ function renderList(tok: MdToken): string {
 function renderHtmlBlock(rawHtml: string): string {
   const text = rawHtml.trim();
   if (/<details\b/i.test(text)) {
-    const summary = text.match(
-      /<summary[^>]*>([\s\S]*?)<\/summary>/i
-    )?.[1];
+    const summary = text.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i)?.[1];
     const inner = text
       .replace(/<details\b[^>]*>/i, "")
       .replace(/<\/details\s*>/i, "")
       .replace(/<summary[^>]*>[\s\S]*?<\/summary>/i, "");
-    const head = summary
-      ? `<b>${escapeHtml(stripTags(summary))}</b>\n`
-      : "";
-    return `<blockquote>${head}${markdownToTelegramHtml(
-      inner
-    )}</blockquote>`;
+    const head = summary ? `<b>${escapeHtml(stripTags(summary))}</b>\n` : "";
+    return `<blockquote>${head}${markdownToTelegramHtml(inner)}</blockquote>`;
   }
   if (/<table\b/i.test(text)) {
     const rows: string[][] = [];
     for (const tr of text.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
-      const cells = [
-        ...tr[1].matchAll(/<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi),
-      ].map((c) => stripTags(c[1]).replace(/\s+/g, " ").trim());
+      const cells = [...tr[1].matchAll(/<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi)].map((c) =>
+        stripTags(c[1]).replace(/\s+/g, " ").trim(),
+      );
       if (cells.length) rows.push(cells);
     }
     if (rows.length) {
       const pre = renderPreTable(rows);
       if (pre) return pre;
-      return escapeHtml(
-        rows.map((r) => r.join(" · ")).join("\n")
-      );
+      return escapeHtml(rows.map((r) => r.join(" · ")).join("\n"));
     }
   }
   const cleaned = escapeHtml(
     stripTags(
-      text
-        .replace(/<br\s*\/?>/gi, "\n")
-        .replace(/<\/?(p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, "\n")
-    )
+      text.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, "\n"),
+    ),
   );
   return cleaned.replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -272,8 +244,7 @@ function renderBlock(tok: MdToken): string {
     case "heading":
       return `<b>${renderInline(tok.tokens)}</b>`;
     case "code": {
-      const lang =
-        tok.lang && /^[a-zA-Z0-9_-]+$/.test(tok.lang) ? tok.lang : "";
+      const lang = tok.lang && /^[a-zA-Z0-9_-]+$/.test(tok.lang) ? tok.lang : "";
       const inner = escapeHtml(tok.text ?? "");
       return lang
         ? `<pre><code class="language-${lang}">${inner}</code></pre>`
@@ -305,7 +276,9 @@ function renderBlocks(tokens: MdToken[], joiner = "\n\n"): string {
 
 function markdownToTelegramHtml(raw: string): string {
   const tokens = marked.lexer(raw) as unknown as MdToken[];
-  return renderBlocks(tokens).replace(/\n{3,}/g, "\n\n").trim();
+  return renderBlocks(tokens)
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function formatHeader(nt: FindNotificationsResult) {
@@ -313,19 +286,13 @@ function formatHeader(nt: FindNotificationsResult) {
   const issueUrl = gitea + nt.repo_name + "/issues/" + nt.issue_index;
   const authorUrl = gitea + nt.author_name;
 
-  const repo = `<a href="${escapeAttr(repoUrl)}">${escapeHtml(
-    nt.repo_name
-  )}</a>`;
-  const author = `<a href="${escapeAttr(authorUrl)}">${escapeHtml(
-    nt.author_name
-  )}</a>`;
+  const repo = `<a href="${escapeAttr(repoUrl)}">${escapeHtml(nt.repo_name)}</a>`;
+  const author = `<a href="${escapeAttr(authorUrl)}">${escapeHtml(nt.author_name)}</a>`;
   const issue = `<a href="${escapeAttr(issueUrl)}">#${nt.issue_index} «${escapeHtml(
-    nt.issue_name
+    nt.issue_name,
   )}»</a>`;
 
-  const header = `в ${repo} от ${author}\n<b>${escapeHtml(
-    formatType(nt)
-  )}:</b> ${issue}`;
+  const header = `в ${repo} от ${author}\n<b>${escapeHtml(formatType(nt))}:</b> ${issue}`;
 
   return { repoUrl, header };
 }
@@ -344,12 +311,7 @@ function formatMessage(nt: FindNotificationsResult): Message {
   // `![image.png](attachments/<uuid>)` and
   // `[file.xlsx](attachments/<uuid>)`, older ones absolute
   // `/attachments/<uuid>` paths.
-  const replacer = (
-    match: string,
-    bang: string,
-    label: string,
-    destination: string
-  ) => {
+  const replacer = (match: string, bang: string, label: string, destination: string) => {
     const uuid = destination.match(reAttachmentUuid)?.[1];
     if (!uuid) {
       return match;
@@ -367,9 +329,7 @@ function formatMessage(nt: FindNotificationsResult): Message {
     return `(${kind} ↓ №${attachments.length})`;
   };
 
-  const comment = markdownToTelegramHtml(
-    nt.comment_text.replaceAll(reAttachment, replacer)
-  );
+  const comment = markdownToTelegramHtml(nt.comment_text.replaceAll(reAttachment, replacer));
 
   return {
     text: `💭 ${header}\n\n${comment}`,
@@ -403,7 +363,7 @@ interface TelegramFilePart {
 async function callTelegramUpload(
   method: string,
   fields: Record<string, string>,
-  files: TelegramFilePart[]
+  files: TelegramFilePart[],
 ) {
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) {
@@ -415,37 +375,31 @@ async function callTelegramUpload(
       new Blob([new Uint8Array(file.buffer)], {
         type: file.contentType,
       }),
-      file.filename
+      file.filename,
     );
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);
   try {
-    const response = await fetch(
-      `https://api.telegram.org/bot${telegramToken}/${method}`,
-      { method: "POST", body: form, signal: controller.signal }
-    );
+    const response = await fetch(`https://api.telegram.org/bot${telegramToken}/${method}`, {
+      method: "POST",
+      body: form,
+      signal: controller.signal,
+    });
     const body = (await response.json().catch(() => null)) as {
       ok?: boolean;
       description?: string;
     } | null;
     if (!response.ok || !body?.ok) {
-      throw new Error(
-        `telegram ${method} failed: ${body?.description ?? response.status}`
-      );
+      throw new Error(`telegram ${method} failed: ${body?.description ?? response.status}`);
     }
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function sendImages({
-  attachments,
-  chatId,
-  silent,
-  origMsgId,
-}: SendImagesRequest) {
+async function sendImages({ attachments, chatId, silent, origMsgId }: SendImagesRequest) {
   const fields: Record<string, string> = {
     chat_id: String(chatId),
     reply_parameters: JSON.stringify({
@@ -457,11 +411,7 @@ async function sendImages({
 
   const isPhoto = (a: DownloadedAttachment) => {
     const contentType = a.contentType?.split(";")[0].trim().toLowerCase();
-    return (
-      a.image ||
-      (contentType?.startsWith("image/") &&
-        contentType !== "image/svg+xml")
-    );
+    return a.image || (contentType?.startsWith("image/") && contentType !== "image/svg+xml");
   };
 
   const photos = attachments.filter(isPhoto);
@@ -487,7 +437,7 @@ async function sendImages({
           photos.map((_photo, i) => ({
             type: "photo",
             media: `attach://file${i}`,
-          }))
+          })),
         ),
       },
       photos.map((photo, i) => ({
@@ -495,7 +445,7 @@ async function sendImages({
         filename: photo.filename,
         buffer: photo.buffer,
         contentType: photo.contentType,
-      }))
+      })),
     );
   }
 
@@ -513,7 +463,7 @@ async function sendImages({
 
 function notificationExtra(
   notification: FindNotificationsResult,
-  silent: boolean
+  silent: boolean,
 ): Types.ExtraReplyMessage {
   return {
     parse_mode: "HTML",
@@ -522,19 +472,17 @@ function notificationExtra(
     ...Markup.inlineKeyboard([
       Markup.button.callback(
         msgBeginIssue,
-        `startIssue ${notification.receiver_id} ${notification.issue_id}`
+        `startIssue ${notification.receiver_id} ${notification.issue_id}`,
       ),
       Markup.button.callback(
         msgUnsubIssue,
-        `unsubIssue ${notification.receiver_id} ${notification.issue_id}`
+        `unsubIssue ${notification.receiver_id} ${notification.issue_id}`,
       ),
     ]),
   };
 }
 
-async function downloadAttachments(
-  refs?: AttachmentRef[]
-): Promise<DownloadedAttachment[]> {
+async function downloadAttachments(refs?: AttachmentRef[]): Promise<DownloadedAttachment[]> {
   if (!refs?.length) {
     return [];
   }
@@ -549,7 +497,7 @@ async function downloadAttachments(
 async function sendNotification(
   bot: Telegraf,
   notification: FindNotificationsResult,
-  silent: boolean
+  silent: boolean,
 ) {
   const message = formatMessage(notification);
   const attachments = await downloadAttachments(message.attachments);

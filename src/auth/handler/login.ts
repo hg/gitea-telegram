@@ -18,7 +18,7 @@ interface LoginQuery {
 
 export async function loginHandler(
   req: Request<EmptyObject, string, EmptyObject, LoginQuery>,
-  res: Response
+  res: Response,
 ) {
   const { code, state } = req.query;
   if (!code || !state) {

@@ -8,8 +8,6 @@ const sqlSetNotificationRead = `
 `;
 
 export async function markNotificationRead(notificationId: number) {
-  const { rowCount } = await pool.query(sqlSetNotificationRead, [
-    notificationId,
-  ]);
+  const { rowCount } = await pool.query(sqlSetNotificationRead, [notificationId]);
   return rowCount === 1;
 }
