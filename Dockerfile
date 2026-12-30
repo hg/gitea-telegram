@@ -1,8 +1,8 @@
 FROM node:lts-slim AS build
 WORKDIR /build
 
-COPY package.json pnpm-lock.yaml ./
-RUN npm install -g pnpm && pnpm install
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN npm install -g pnpm@12.31.0 && pnpm install --frozen-lockfile
 
 COPY . ./
 RUN node build.mjs
