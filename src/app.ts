@@ -26,7 +26,6 @@ import {
   msgStopwatchStopFailed,
   msgStopwatchStopped,
   msgSubscribed,
-  msgSubscriptionFailed,
   msgTimeOffNotifications,
   msgTimeOffNotificationsDisabled,
   msgTimeOffNotificationsEnabled,
@@ -87,11 +86,11 @@ export async function subscribeUser(authToken: string, chatId: number) {
     return;
   }
 
-  const ok = await addSubscription(user.id, chatId);
-  if (!ok) {
-    await bot.telegram.sendMessage(chatId, msgSubscriptionFailed);
-    return;
-  }
+  // Subscribing is idempotent: an existing subscription must not
+  // abort the flow, otherwise re-subscribing can never repair a
+  // stale/revoked token stored in telegram.token (every API call
+  // with it fails, but the user is told they are subscribed).
+  await addSubscription(user.id, chatId);
 
   const response = await GiteaApi.createToken({
     tokenName: `telegram-notifications-${randomId(8)}`,
