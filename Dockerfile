@@ -1,4 +1,4 @@
-FROM node:lts-slim AS build
+FROM node:26.15.1-slim AS build
 WORKDIR /build
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -9,7 +9,7 @@ RUN node build.mjs
 
 
 
-FROM node:lts-slim
+FROM node:26.15.1-slim
 WORKDIR /app
 
 ENV NODE_ENV=production

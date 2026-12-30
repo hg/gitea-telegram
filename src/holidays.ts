@@ -1,11 +1,10 @@
 import * as https from "https";
 import { googleApiKey } from "./consts";
 import { Buffer } from "buffer";
-import { DateTime } from "luxon";
 
 export interface Holiday {
-  from: DateTime;
-  to: DateTime;
+  from: Temporal.PlainDate;
+  to: Temporal.PlainDate;
   title: string;
 }
 
@@ -29,8 +28,8 @@ interface HolidayItem {
 function mapResponse(response: HolidaysResponse): Holiday[] {
   return response.items.map((item) => ({
     title: item.summary,
-    from: DateTime.fromISO(item.start.date),
-    to: DateTime.fromISO(item.end.date),
+    from: Temporal.PlainDate.from(item.start.date),
+    to: Temporal.PlainDate.from(item.end.date),
   }));
 }
 

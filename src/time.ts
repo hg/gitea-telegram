@@ -1,6 +1,5 @@
 import { Holiday, loadHolidays } from "./holidays";
 import { timeout } from "./timeout";
-import { DateTime } from "luxon";
 
 const enum DayOfWeek {
   Monday = 1,
@@ -27,10 +26,10 @@ export async function updateHolidays() {
 }
 
 export function isTimeOff() {
-  const now = DateTime.now().setZone("Asia/Almaty");
+  const now = Temporal.Now.plainDateTimeISO("Asia/Almaty");
 
   // Проверяем субботу/воскресенье
-  if (now.weekday === DayOfWeek.Saturday || now.weekday === DayOfWeek.Sunday) {
+  if (now.dayOfWeek === DayOfWeek.Saturday || now.dayOfWeek === DayOfWeek.Sunday) {
     console.debug("day off found");
     return true;
   }
@@ -42,8 +41,13 @@ export function isTimeOff() {
   }
 
   // Проверяем, праздник ли сегодня
+  // Google all-day events: end date is exclusive.
+  const today = now.toPlainDate();
   for (const { from, to, title } of holidays) {
-    if (now >= from && now <= to) {
+    if (
+      Temporal.PlainDate.compare(today, from) >= 0 &&
+      Temporal.PlainDate.compare(today, to) < 0
+    ) {
       console.debug("holiday found", title);
       return true;
     }

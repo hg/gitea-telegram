@@ -3,7 +3,7 @@ import esbuild from "esbuild";
 await esbuild.build({
   external: ["pg-native"],
   platform: "node",
-  target: "node18",
+  target: "node26",
   entryPoints: ["src/app.ts"],
   keepNames: true,
   minify: true,
