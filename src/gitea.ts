@@ -205,8 +205,12 @@ export class GiteaApi {
     username,
   }: GiteaCreateTokenRequest): Promise<GiteaCreateTokenResponse> {
     const path = `/api/v1/users/${username}/tokens`;
+    // Current Gitea/Forgejo rejects token creation without scopes
+    // ("access token must have a scope"); the token is used to post,
+    // edit and delete comments and to toggle issue stopwatches.
     return makeRequest(`basic ${basicAuth}`, "POST", path, {
       name: tokenName,
+      scopes: ["write:issue"],
     });
   }
 

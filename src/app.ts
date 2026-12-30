@@ -522,7 +522,14 @@ async function start() {
 
   await updateHolidays();
 
-  await bot.launch();
+  // bot.launch() resolves only after long polling stops, so awaiting
+  // it here would prevent the notification loop below from ever
+  // starting. Fire and forget, but do fail loudly on launch errors
+  // (e.g. an invalid token or a polling conflict).
+  bot.launch().catch((e) => {
+    console.error("could not launch telegram bot", e);
+    process.exit(-1);
+  });
 
   await bot.telegram.setMyCommands([
     { command: "/help", description: "получить справку" },
