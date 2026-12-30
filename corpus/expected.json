@@ -1,0 +1,1182 @@
+[
+  {
+    "name": "plain-short-comment",
+    "description": "Simplest case: short plain text, no formatting at all.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "Looks good, thanks!"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nLooks good, thanks!",
+      "attachments": []
+    }
+  },
+  {
+    "name": "plain-multiline",
+    "description": "Two paragraphs separated by a blank line, soft line break inside the first.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "line one\nline two\n\nsecond paragraph here"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nline one\nline two\n\nsecond paragraph here",
+      "attachments": []
+    }
+  },
+  {
+    "name": "hard-break",
+    "description": "Hard break via two trailing spaces.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "line one  \nline two"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nline one\nline two",
+      "attachments": []
+    }
+  },
+  {
+    "name": "empty-string-comment",
+    "description": "Empty comment text: header-only notification.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": ""
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "whitespace-only-comment",
+    "description": "Whitespace-only comment text (truthy string, renders to empty).",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "   \n\n   "
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n",
+      "attachments": []
+    }
+  },
+  {
+    "name": "no-comment-assignees",
+    "description": "Event without a comment body (assignee set), type-driven label.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Assignees",
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Назначен ответственный:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "no-comment-new-issue",
+    "description": "No comment row at all (comment_type null): default label, issue.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": null,
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Новая задача:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "no-comment-new-pr",
+    "description": "No comment row, pull_request flag set: default label, PR.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": null,
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Новый PR:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "no-comment-closed-by-flag",
+    "description": "No comment row but issue_closed flag set: 'closed' default label.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": true,
+      "comment_type": null,
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Задача закрыта:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "closed-issue-type",
+    "description": "Close comment type on an issue.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": true,
+      "comment_type": "Close",
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Закрыта задача:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "reopened-issue",
+    "description": "Reopen type on an issue, with a comment body.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Reopen",
+      "comment_text": "Reopened because it happens again."
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Задача переоткрыта:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nReopened because it happens again.",
+      "attachments": []
+    }
+  },
+  {
+    "name": "reopened-pr",
+    "description": "Reopen type on a PR, no body.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "Reopen",
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>PR переоткрыт:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "merged-pr",
+    "description": "MergePull type, no body.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "MergePull",
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>PR слит:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "review-request",
+    "description": "ReviewRequest type, no body.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "ReviewRequest",
+      "comment_text": null
+    },
+    "output": {
+      "text": "🔔 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Запрос review:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "review-comment",
+    "description": "Review type with inline emphasis and code span.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "Review",
+      "comment_text": "Left a review: **please fix** the `timeout` handling."
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Опубликован review:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nLeft a review: <b>please fix</b> the <code>timeout</code> handling.",
+      "attachments": []
+    }
+  },
+  {
+    "name": "code-comment",
+    "description": "Code (line) comment containing a fenced block.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "Code",
+      "comment_text": "This looks off-by-one:\n```\ni <= n  // should be < n\n```"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий к коду:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nThis looks off-by-one:\n\n<pre>i &lt;= n  // should be &lt; n</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "dismiss-review",
+    "description": "DismissReview type with a body.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "DismissReview",
+      "comment_text": "Your review was dismissed by the author."
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Ваш review отклонён:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nYour review was dismissed by the author.",
+      "attachments": []
+    }
+  },
+  {
+    "name": "emphasis-and-code",
+    "description": "Bold, italic, bold-italic, strikethrough, code span with HTML-special chars.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "Text **bold** *italic* ***bold-italic*** ~~struck~~ `code <x> & y` end."
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nText <b>bold</b> <i>italic</i> <i><b>bold-italic</b></i> <s>struck</s> <code>code &lt;x&gt; &amp; y</code> end.",
+      "attachments": []
+    }
+  },
+  {
+    "name": "headings",
+    "description": "Two heading levels followed by a paragraph.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "# Heading one\n\n## Heading two\n\nbody"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<b>Heading one</b>\n\n<b>Heading two</b>\n\nbody",
+      "attachments": []
+    }
+  },
+  {
+    "name": "links-and-autolinks",
+    "description": "Inline link with query string, bare https autolink, www autolink with trailing period.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "[the docs](https://example.com/docs?a=1&b=2) and https://example.com/auto-path and www.example.com/x. end"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<a href=\"https://example.com/docs?a=1&amp;b=2\">the docs</a> and <a href=\"https://example.com/auto-path\">https://example.com/auto-path</a> and <a href=\"http://www.example.com/x\">www.example.com/x</a>. end",
+      "attachments": []
+    }
+  },
+  {
+    "name": "reference-links",
+    "description": "Full and shortcut reference-style links with definitions.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "[full ref][1] and [shortcut]\n\n[1]: https://example.com/full\n[shortcut]: https://example.com/shortcut"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<a href=\"https://example.com/full\">full ref</a> and <a href=\"https://example.com/shortcut\">shortcut</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "mentions-and-refs",
+    "description": "Gitea @mention, #issue ref and short SHA must stay plain text.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "Hi @alice, see #42, acme/widgets#7 and commit abc1234."
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nHi @alice, see #42, acme/widgets#7 and commit abc1234.",
+      "attachments": []
+    }
+  },
+  {
+    "name": "blockquote",
+    "description": "Single-level blockquote with emphasis, then unquoted text.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "> quoted **bold** text\n> second quoted line\n\nnot quoted"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote>quoted <b>bold</b> text\nsecond quoted line</blockquote>\n\nnot quoted",
+      "attachments": []
+    }
+  },
+  {
+    "name": "nested-blockquote",
+    "description": "Nested blockquote.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "> outer\n> > inner\n> back to outer"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote>outer\n\n<blockquote>inner\nback to outer</blockquote></blockquote>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "unordered-nested-list",
+    "description": "Unordered list with a nested level.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "- one\n- two\n  - nested a\n  - nested b\n- three"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n• one\n• two\n  • nested a\n  • nested b\n• three",
+      "attachments": []
+    }
+  },
+  {
+    "name": "ordered-list-offset",
+    "description": "Ordered list starting at 3.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "3. third\n4. fourth\n5. fifth"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n3. third\n4. fourth\n5. fifth",
+      "attachments": []
+    }
+  },
+  {
+    "name": "loose-list",
+    "description": "Loose list (blank lines between items).",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "- first\n\n- second\n\n- third"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n• first\n• second\n• third",
+      "attachments": []
+    }
+  },
+  {
+    "name": "task-list",
+    "description": "Task list with checked, unchecked and plain items.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "- [ ] todo item\n- [x] done item\n- plain item"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n☐ todo item\n☑ done item\n• plain item",
+      "attachments": []
+    }
+  },
+  {
+    "name": "code-fence-no-lang",
+    "description": "Fenced code without a language, containing <, > and &.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "```\nif (a < b && c > d) {\n  run(\"x\");\n}\n```"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre>if (a &lt; b &amp;&amp; c &gt; d) {\n  run(\"x\");\n}</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "code-fence-lang",
+    "description": "Fenced code with a language identifier.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "```go\nfmt.Println(\"<hello> & <world>\")\n```"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre><code class=\"language-go\">fmt.Println(\"&lt;hello&gt; &amp; &lt;world&gt;\")</code></pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "suggestion-fence",
+    "description": "Gitea suggestion fence on a code comment line.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "Code",
+      "comment_text": "```suggestion\nreturn early\n```"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий к коду:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre><code class=\"language-suggestion\">return early</code></pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "hr",
+    "description": "Thematic break between paragraphs.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "before\n\n---\n\nafter"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nbefore\n\n──────────\n\nafter",
+      "attachments": []
+    }
+  },
+  {
+    "name": "escapes-and-entities",
+    "description": "HTML-special chars, escaped asterisks, HTML entities, quotes.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "a & b < c > d, \\*literal\\*, &amp; entity, &copy; entity, \"quotes\" 'single'"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\na &amp; b &lt; c &gt; d, *literal*, &amp; entity, © entity, \"quotes\" 'single'",
+      "attachments": []
+    }
+  },
+  {
+    "name": "ordinary-image",
+    "description": "Non-attachment image (absolute URL): rendered as a labelled link, no file extraction.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "screenshot: ![alt text](https://example.com/pic.png) inline"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nscreenshot: <a href=\"https://example.com/pic.png\">alt text</a> inline",
+      "attachments": []
+    }
+  },
+  {
+    "name": "details-single-line",
+    "description": "Inline <details> on one line.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "<details><summary>Details</summary>inner *markdown* here</details>"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote><b>Details</b>\ninner <i>markdown</i> here</blockquote>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "details-multiline",
+    "description": "Multi-paragraph <details> block with a list inside.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "<details>\n<summary>Click me</summary>\n\nbody with **bold**\n\n- item one\n- item two\n\n</details>\nafter"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote><b>Click me</b>\nbody with <b>bold</b>\n\n• item one\n• item two</blockquote>\n\nafter",
+      "attachments": []
+    }
+  },
+  {
+    "name": "details-no-summary",
+    "description": "<details> without a <summary>.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "<details>just body text</details>"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote>just body text</blockquote>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "inline-html",
+    "description": "Inline <br> and raw <b>/<i>/<unknown> tags inside a paragraph.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "line1<br>line2 with <b>raw</b> and <i>tags</i> and <unknown a=\"1\">x</unknown>"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nline1\nline2 with raw and tags and x",
+      "attachments": []
+    }
+  },
+  {
+    "name": "html-table",
+    "description": "Raw HTML table block instead of a Markdown table.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "<table><tr><th>Name</th><th>Value</th></tr><tr><td>alpha</td><td>1</td></tr><tr><td>beta</td><td>2</td></tr></table>"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre>Name   Value\nalpha  1\nbeta   2</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "unbalanced-html",
+    "description": "Unclosed <b> and a <script> tag: must not break Telegram entity parsing.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "start <b>never closed and <script>alert(1)</script> tail"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nstart never closed and alert(1) tail",
+      "attachments": []
+    }
+  },
+  {
+    "name": "html-comment",
+    "description": "HTML comment between words.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "visible <!-- hidden comment --> text"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nvisible  text",
+      "attachments": []
+    }
+  },
+  {
+    "name": "table-narrow-cyrillic",
+    "description": "Small Markdown table with Cyrillic cells (current code renders an aligned <pre>).",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "| Имя | Код |\n|---|---|\n| alpha | 1 |\n| бета | 22 |"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre>Имя    Код\nalpha  1\nбета   22</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "table-wide",
+    "description": "Wide Markdown table (current code falls back to ' · '-joined lines).",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "| Very long header name here indeed | Another quite long column header value |\n|---|---|\n| some rather long cell content here ok | and another long cell value to show fallback |"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nVery long header name here indeed · Another quite long column header value\nsome rather long cell content here ok · and another long cell value to show fallback",
+      "attachments": []
+    }
+  },
+  {
+    "name": "table-formatted-cells",
+    "description": "Table cells containing bold, code spans and a link.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "| a | b |\n|---|---|\n| **bold** | `code` |\n| [link](https://example.com) | plain |"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre>a     b\nbold  code\nlink  plain</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "table-escaped-pipe",
+    "description": "Escaped pipe inside a table cell.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "| a \\| b | c |\n|---|---|\n| 1 | 2 |"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre>a | b  c\n1      2</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "attachment-only-image",
+    "description": "CORNER CASE: comment that consists ONLY of an attachment image (empty message with an attachment).",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "![image.png](attachments/550e8400-e29b-4106-a9b0-446655440001)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n(изображение ↓ №1)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550e8400-e29b-4106-a9b0-446655440001",
+          "filename": "image.png",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "attachment-only-file",
+    "description": "CORNER CASE: comment that consists ONLY of an attachment file link.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "[report.xlsx](attachments/6f9619ff-8b86-d011-b42d-00c04fc964ff)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n(файл ↓ №1)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/6f9619ff-8b86-d011-b42d-00c04fc964ff",
+          "filename": "report.xlsx",
+          "image": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "attachment-absolute-old-style",
+    "description": "Old-style absolute /attachments/<uuid> destination.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "before ![old.png](/attachments/123e4567-e89b-12d3-a456-426614174000) after"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nbefore (изображение ↓ №1) after",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/123e4567-e89b-12d3-a456-426614174000",
+          "filename": "old.png",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "attachments-multiple-mixed",
+    "description": "Several attachments: image by bang, image by extension (.jpg link), plain file.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "pics:\n\n![one.png](attachments/550e8400-e29b-4106-a9b0-446655440001)\n\n[photo.jpg](attachments/f47ac10b-58cc-4372-a567-0e02b2c3d479)\n\n[notes.txt](attachments/9b2f2075-0d3f-4a1c-9f2e-1a2b3c4d5e6f)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\npics:\n\n(изображение ↓ №1)\n\n(изображение ↓ №2)\n\n(файл ↓ №3)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550e8400-e29b-4106-a9b0-446655440001",
+          "filename": "one.png",
+          "image": true
+        },
+        {
+          "url": "https://example.com/acme/widgets/attachments/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "filename": "photo.jpg",
+          "image": true
+        },
+        {
+          "url": "https://example.com/acme/widgets/attachments/9b2f2075-0d3f-4a1c-9f2e-1a2b3c4d5e6f",
+          "filename": "notes.txt",
+          "image": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "attachment-svg-bang",
+    "description": "SVG image attachment (bang; note: downstream send logic reclassifies by content-type).",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "![icon.svg](attachments/550e8400-e29b-4106-a9b0-446655440001)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n(изображение ↓ №1)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550e8400-e29b-4106-a9b0-446655440001",
+          "filename": "icon.svg",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "attachment-empty-label",
+    "description": "Attachment image with an empty label: filename falls back to attachment-<uuid>.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "![](attachments/550e8400-e29b-4106-a9b0-446655440001)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n(изображение ↓ №1)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550e8400-e29b-4106-a9b0-446655440001",
+          "filename": "attachment-550e8400-e29b-4106-a9b0-446655440001",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "attachment-uppercase-uuid",
+    "description": "Uppercase hex UUID in the attachment destination.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "![UP.PNG](attachments/550E8400-E29B-4106-A9B0-4466554400AA)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n(изображение ↓ №1)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550E8400-E29B-4106-A9B0-4466554400AA",
+          "filename": "UP.PNG",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "non-attachment-lookalike",
+    "description": "URLs containing 'attachments/' but no valid UUID, and an image URL whose path ends in a UUID-like name: neither is extracted.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "[not really](https://example.com/attachments/not-a-uuid) and ![img](https://example.com/images/550e8400-e29b-4106-a9b0-446655440001.png)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<a href=\"https://example.com/attachments/not-a-uuid\">not really</a> and <a href=\"https://example.com/images/550e8400-e29b-4106-a9b0-446655440001.png\">img</a>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "attachment-mid-sentence",
+    "description": "Attachment image inline in a sentence: placeholder replaces it in place.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "see ![img](attachments/550e8400-e29b-4106-a9b0-446655440001) here for details"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nsee (изображение ↓ №1) here for details",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550e8400-e29b-4106-a9b0-446655440001",
+          "filename": "img",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "kitchen-sink",
+    "description": "Everything at once: heading, emphasis, link, task list, table, code fence, blockquote, <details>, attachment image.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "# Report\n\nSomething **broke**: [link](https://example.com/i/42)\n\n- [x] reproduced\n- [ ] fix it\n\n| where | what |\n|---|---|\n| api | 500 |\n\n```\nstack <trace>\n```\n\n> quoted log\n\n<details><summary>raw</summary>details body</details>\n\n![shot.png](attachments/550e8400-e29b-4106-a9b0-446655440001)"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<b>Report</b>\n\nSomething <b>broke</b>: <a href=\"https://example.com/i/42\">link</a>\n\n☑ reproduced\n☐ fix it\n\n<pre>where  what\napi    500</pre>\n\n<pre>stack &lt;trace&gt;</pre>\n\n<blockquote>quoted log</blockquote>\n\n<blockquote><b>raw</b>\ndetails body</blockquote>\n\n(изображение ↓ №1)",
+      "attachments": [
+        {
+          "url": "https://example.com/acme/widgets/attachments/550e8400-e29b-4106-a9b0-446655440001",
+          "filename": "shot.png",
+          "image": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "unicode-emoji",
+    "description": "Cyrillic, CJK and astral-plane emoji mixed with emphasis and code.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "Привет 👋 мир, 你好世界 — **жирный** и `код` 🎉"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nПривет 👋 мир, 你好世界 — <b>жирный</b> и <code>код</code> 🎉",
+      "attachments": []
+    }
+  },
+  {
+    "name": "header-special-chars",
+    "description": "Issue title (and other header fields) containing HTML-special chars: header must escape them.",
+    "input": {
+      "repo_name": "other-org/other-repo",
+      "issue_index": 7,
+      "issue_name": "Broken <parser> & \"quotes\"",
+      "author_name": "someone-else",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "body"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/other-org/other-repo\">other-org/other-repo</a> от <a href=\"https://example.com/someone-else\">someone-else</a>\n<b>Комментарий:</b> <a href=\"https://example.com/other-org/other-repo/issues/7\">#7 «Broken &lt;parser&gt; &amp; \"quotes\"»</a>\n\nbody",
+      "attachments": []
+    }
+  },
+  {
+    "name": "review-suggestion-plus-text",
+    "description": "Review comment: suggestion fence followed by explanatory text.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": true,
+      "issue_closed": false,
+      "comment_type": "Review",
+      "comment_text": "```suggestion\nreturn nil, err\n```\nbecause reasons"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Опубликован review:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<pre><code class=\"language-suggestion\">return nil, err</code></pre>\n\nbecause reasons",
+      "attachments": []
+    }
+  },
+  {
+    "name": "only-heading-and-code",
+    "description": "Comment consisting of just a heading and a code block.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "## Just a heading\n\n```\nonly code\n```"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<b>Just a heading</b>\n\n<pre>only code</pre>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "nested-task-list",
+    "description": "Task checkboxes in a nested list must not mark the outer item.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "- outer\n  - [x] nested done\n  - [ ] nested todo\n- plain"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n• outer\n  ☑ nested done\n  ☐ nested todo\n• plain",
+      "attachments": []
+    }
+  },
+  {
+    "name": "nested-details",
+    "description": "Nested <details> on one line: inner summary must survive.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "<details><summary>outer</summary><details><summary>inner</summary>deep</details></details>"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote><b>outer</b>\n<blockquote><b>inner</b>\ndeep</blockquote></blockquote>",
+      "attachments": []
+    }
+  },
+  {
+    "name": "email-autolink",
+    "description": "Angle-bracket email autolink needs a mailto: href.",
+    "input": {
+      "repo_name": "acme/widgets",
+      "issue_index": 42,
+      "issue_name": "Something broke",
+      "author_name": "alice",
+      "is_pull": false,
+      "issue_closed": false,
+      "comment_type": "Comment",
+      "comment_text": "mail me at <user@example.com> please"
+    },
+    "output": {
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\nmail me at <a href=\"mailto:user@example.com\">user@example.com</a> please",
+      "attachments": []
+    }
+  }
+]

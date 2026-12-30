@@ -1,4 +1,4 @@
-English version is [below](#English) (translated by Gemma4 — sorry about that).
+English version is [below](#english).
 
 # Уведомления Gitea / Forgejo в Telegram
 
@@ -91,10 +91,13 @@ printf '%s:%s' username password | base64
 
 ```yml
 telegram:
-  image: ghcr.com/hg/gitea-telegram:master
+  image: ghcr.io/hg/gitea-telegram:master
   restart: unless-stopped
   environment:
-    - DB_HOST=пользователь-базы-для-бота
+    - GITEA_URL=https://dev.example.com/
+    - DB_HOST=хост-базы-данных
+    - DB_NAME=имя-базы-данных
+    - DB_USER=пользователь-базы-для-бота
     - DB_PASS=пароль-пользователя-базы
     - TELEGRAM_TOKEN=токен-бота-выданный-bot-father
     - GITEA_TOKEN=токен-пользователя-в-gitea-для-отправки-вложений
@@ -103,10 +106,6 @@ telegram:
     - GITEA_AUTH_BASIC=закодированный-base64-логин:пароль-пользователя-telegram
     - OAUTH_STATE_SECRET=любой-случайный-качественный-пароль
     - GOOGLE_API_KEY=опциональный-ключ-google-api
-    - LANGUAGE=ru
-  volumes:
-    - /etc/localtime:/etc/localtime:ro
-    - /etc/timezone:/etc/timezone:ro
 ```
 
 Можно разместить ссылку на бота в заголовке вашей gitea, создав файл по пути:
@@ -159,38 +158,55 @@ GITEA_ROOT/gitea/templates/custom/extra_links.tmpl
 
 # English
 
-# Gitea / Forgejo Notifications in Telegram
+# Gitea / Forgejo notifications in Telegram
 
-The built-in Gitea/Forgejo notification sender works either only on the website
-itself or sends them via email.
-
-This middleware allows you to forward notifications to your Telegram.
+Gitea/Forgejo can notify you in the web UI or by email. This bot forwards
+those notifications to Telegram — and lets you act on them without opening
+the browser.
 
 ## Features
 
-- Sending notifications about all important actions to your Telegram (comments,
-  PRs, etc.), including comment text, attachments, and other context.
-- Sending replies via Telegram.
-- Optional disabling of notifications at night and on weekends/holidays in your
-  country, as per user preference.
+- Notifications for comments, reviews, and issue/PR events (opened, closed,
+  reopened, merged, assignee changes, review requested or dismissed, code
+  comments, …), with the author, repository, and issue/PR linked in the
+  header.
+- Comment text converted from Markdown to Telegram HTML (emphasis, code,
+  tables, blockquotes, task lists, links, …). Overly long comments are
+  truncated to a single message instead of failing outright.
+- Attachments in comments are downloaded from Gitea and sent along as
+  photos or files.
+- Reply to a bot message in Telegram to post a comment on Gitea. Edit your
+  Telegram message to edit that comment, or press the delete button under
+  it.
+- Buttons on notifications to start/stop the issue stopwatch, or to
+  unsubscribe from the issue.
+- Commands: `/subscribe` (OAuth sign-up), `/unsubscribe`, `/settings`
+  (toggle notifications during off hours), and `/help`.
+
+Delivery is silenced outside working hours — nights, weekends, and, if
+configured, Kazakh public holidays arrive without a sound (weekdays
+08:00–19:00, Asia/Almaty). Opt out per subscription with the
+"notify always" toggle in `/settings`.
 
 ## Limitations
 
-- The installation is complex; the bot needs database access and several
-  tokens/passwords at once — it was written a long time ago, and at the time of
-  writing, the Gitea API lacked the necessary functionality, and I have no
-  desire to rewrite a bot that has been working well for five years.
-- Only supports Gitea/Forgejo on top of PostgreSQL.
-- The bot is not translated into other languages, and there is nothing in the
-  code for this. Localization would require integrating something like
-  `i18next`.
+- Gitea/Forgejo on PostgreSQL only.
+- The bot talks directly to the Gitea database: it reads notifications,
+  comments, and issues, and writes its own `telegram` schema tables (plus
+  notification status, token ownership, and issue watches). Setup
+  therefore needs database permissions and several tokens/secrets — see
+  Installation.
+- Bot messages are in Russian; there is no localization framework.
+- The time-off rules are hardcoded (Asia/Almaty, weekdays 08:00–19:00,
+  Kazakh holidays) — see `timeoff.go` if you need different ones.
 
 ## Installation
 
-To authenticate users in the bot, it must receive incoming requests at an
-address like `https://dev.example.com/telegram-notifications/*`. In my case,
-Gitea is behind Caddy, the bot runs in a neighboring container, and the Caddy
-config contains the following:
+### 1. Route the auth endpoints to the bot
+
+Users sign in via OAuth, so the bot must be reachable at
+`https://your-gitea-instance/telegram-notifications/*`. In the author's
+setup Gitea sits behind Caddy and the bot runs in a neighbouring container:
 
 ```
 dev.example.com {
@@ -199,64 +215,88 @@ dev.example.com {
 }
 ```
 
-Go to [`@BotFather`](https://t.me/BotFather), create a bot with any name, and
-remember the token.
+Replace `dev.example.com` with your instance's host.
 
-Execute the contents of [`schema.sql`](schema.sql) on the Gitea database.
-Create a user in the database with read permissions for Gitea tables[^1], as
-well as write permissions for:
+### 2. Create the Telegram bot
+
+Talk to [`@BotFather`](https://t.me/BotFather), create a bot under any
+name, and save the token it gives you.
+
+### 3. Prepare the database
+
+Run [`schema.sql`](schema.sql) against the Gitea database; it creates the
+`telegram` schema and tables. Then create a database user for the bot with
+read access to the Gitea tables, and write access to:
 
 - `notification`
 - `access_token`
+- `issue_watch`
 - all tables in the `telegram` schema
 
-[^1]:
-    it is easier to grant all permissions — it must have access to the most
-    "secret" ones anyway; if granting all is not acceptable, see the source
-    code.
+Granting the bot user broader rights is simpler and, in practice, just as
+easy to reason about — it needs access to the most sensitive tables
+anyway. If you prefer least privilege, derive the exact list from the
+queries in `store.go`.
 
-Go to the applications page in your Gitea instance at an address like:
+### 4. Create an OAuth application
 
-- https://dev.example.com/-/admin/applications
+In your Gitea instance go to the admin applications page, e.g.
+`https://dev.example.com/-/admin/applications`, and create an OAuth
+application with a redirect URL of:
 
-Create a new OAuth Application with any name and a redirect URL in the
-following format:
-
-- https://dev.example.com/telegram-notifications/login
-
-Remember the issued token and ID.
-
-Create a user who has access to all necessary repositories. Encode their
-username and password in `base64` and save the result:
-
-```bash
-printf '%s:%s' username password | base64
+```
+https://dev.example.com/telegram-notifications/login
 ```
 
-Go to this user's settings at a page in this format:
+Save the client ID and client secret.
 
-- https://dev.example.com/user/settings/applications
+### 5. Create a service Gitea user
 
-Create a token with any name that has read permissions for `issue` in all
-repositories. Remember it.
+The bot needs a service account that can read attachments across the
+repositories you care about:
 
-If you want the ability to automatically disable notifications on weekends,
-create a token in your Google account with read permissions for the Calendar
-API.
+1. Create the user and give it access to those repositories.
+2. In its settings (`https://dev.example.com/user/settings/applications`),
+   create an access token with read access to issues in all repositories.
+   This becomes `GITEA_TOKEN`.
+3. Encode its username and password to base64 — the bot uses HTTP Basic
+   auth with these credentials to mint a per-user token for everyone who
+   subscribes, so in the author's deployment this account is a site
+   admin:
 
-Generate any random strong password required for user registration (users will
-not see or use it; it is known only to the bot itself and is needed to protect
-the authentication process).
+   ```bash
+   printf '%s:%s' username password | base64
+   ```
 
-That's it, now start the bot container, plugging in your parameters into the
-environment variables. I use the following `docker-compose` config:
+   The result becomes `GITEA_AUTH_BASIC`.
+
+### 6. Optional: Google Calendar key
+
+To also silence notifications on Kazakh public holidays, create a Google
+API key with read access to the Calendar API and set it as
+`GOOGLE_API_KEY`. Without it, nights and weekends are still silenced;
+holidays are not.
+
+### 7. Pick the OAuth state secret
+
+Generate any long, random, strong secret for `OAUTH_STATE_SECRET`. The
+bot uses it to sign the OAuth state parameter during sign-up; users never
+see or use it, and the bot refuses to start without it.
+
+### 8. Run the container
+
+Start the bot with your parameters in the environment. The author's
+`docker-compose` service looks like this:
 
 ```yml
 telegram:
-  image: ghcr.com/hg/gitea-telegram:master
+  image: ghcr.io/hg/gitea-telegram:master
   restart: unless-stopped
   environment:
-    - DB_HOST=database-user-for-bot
+    - GITEA_URL=https://dev.example.com/
+    - DB_HOST=database-host
+    - DB_NAME=database-name
+    - DB_USER=database-user-for-bot
     - DB_PASS=database-user-password
     - TELEGRAM_TOKEN=bot-token-provided-by-bot-father
     - GITEA_TOKEN=gitea-user-token-for-sending-attachments
@@ -265,20 +305,24 @@ telegram:
     - GITEA_AUTH_BASIC=base64-encoded-telegram-user-login:password
     - OAUTH_STATE_SECRET=any-random-strong-password
     - GOOGLE_API_KEY=optional-google-api-key
-    - LANGUAGE=en
-  volumes:
-    - /etc/localtime:/etc/localtime:ro
-    - /etc/timezone:/etc/timezone:ro
 ```
 
-You can place a link to the bot in your Gitea header by creating a file at the
-path:
+`GITEA_URL` is your Gitea instance's public base URL (with a trailing
+slash). Everything except `GOOGLE_API_KEY` is required.
 
-```
-GITEA_ROOT/gitea/templates/custom/extra_links.tmpl
-```
+### 9. Subscribe your users
 
-with the following content:
+Open a chat with the bot and send `/subscribe`. It replies with a link to
+your Gitea instance; follow it, approve access, and the bot creates a
+per-user access token (`write:issue` scope — used to post, edit, and
+delete comments and to toggle stopwatches on your behalf) and subscribes
+your chat. Every user registers separately this way.
+
+### Optional: link to the bot in the Gitea header
+
+Create `GITEA_ROOT/gitea/templates/custom/extra_links.tmpl` with the
+following content (replace `my_gitea_bot` with your bot's username), then
+restart Gitea:
 
 ```go
 {{ if .IsSigned }}
@@ -314,8 +358,3 @@ with the following content:
 
 {{ end }}
 ```
-
-and restarting Gitea.
-
-Open a chat with the bot, and it will inform you of the next steps. Each user
-must register themselves separately.

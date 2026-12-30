@@ -1,21 +1,14 @@
-FROM node:26.15.1-slim AS build
+FROM golang:1.27-bookworm AS build
 WORKDIR /build
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN npm install -g pnpm@12.31.0 && pnpm install --frozen-lockfile
+COPY go.mod go.sum ./
+RUN go mod download
 
-COPY . ./
-RUN node build.mjs
+COPY *.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /bot .
 
 
-
-FROM node:26.15.1-slim
-WORKDIR /app
-
+FROM gcr.io/distroless/static-debian12:nonroot
 ENV NODE_ENV=production
-
-RUN useradd --shell /bin/false --uid 11293 --home-dir /app app
-USER app:app
-
-COPY --from=build /build/.env /build/app.js ./
-ENTRYPOINT ["node", "app.js"]
+COPY --from=build /bot /bot
+ENTRYPOINT ["/bot"]

@@ -1,4 +1,3 @@
-node_modules/
-/app.js
 .env.local
 subscriptions.json
+/gitea-telegram
