@@ -37,7 +37,12 @@ import {
   msgUserNotFound,
   msgUserSettings,
 } from "./messages";
-import { gitea, giteaAuth, telegramToken } from "./consts";
+import {
+  allowedGiteaUsernames,
+  gitea,
+  giteaAuth,
+  telegramToken,
+} from "./consts";
 import { randomId, sleep } from "./util";
 import { GiteaApi } from "./gitea";
 import { saveToken } from "./db/saveToken";
@@ -81,7 +86,11 @@ bot.use(async (ctx, next) => {
 
 export async function subscribeUser(authToken: string, chatId: number) {
   const user = await GiteaApi.getUser(authToken);
-  if (!user) {
+  if (
+    !user ||
+    (allowedGiteaUsernames !== null &&
+      !allowedGiteaUsernames.includes(user.username?.toLowerCase() ?? ""))
+  ) {
     await bot.telegram.sendMessage(chatId, msgUserNotFound);
     return;
   }

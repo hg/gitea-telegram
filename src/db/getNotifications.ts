@@ -1,5 +1,6 @@
 import { pool } from "./pool";
 import { CommentType, NotificationStatus } from "./types";
+import { allowedGiteaUsernames } from "../consts";
 
 export type UsedCommentTypes =
   | CommentType.Comment
@@ -61,12 +62,14 @@ const sql = `
            comment.type                AS comment_type,
            ARRAY_AGG(sub.chat_id)      AS chat_ids
     FROM notification nt
+             ${allowedGiteaUsernames ? 'JOIN "user" receiver ON receiver.id = nt.user_id' : ""}
              JOIN telegram.subscription sub ON sub.user_id = nt.user_id
              JOIN repository ON repository.id = nt.repo_id
              JOIN issue ON issue.id = nt.issue_id
              LEFT JOIN comment ON comment.id = NULLIF(nt.comment_id, 0)
              LEFT JOIN "user" author ON author.id = comment.poster_id
     WHERE nt.status = ${NotificationStatus.Unread}
+      ${allowedGiteaUsernames ? "AND receiver.lower_name = ANY($2::text[])" : ""}
       AND (comment.id IS NULL OR
            comment.type IN (${pickTypesIn}))
       AND nt.updated_unix >= EXTRACT(EPOCH FROM NOW() - INTERVAL '1w')
@@ -76,6 +79,10 @@ const sql = `
 `;
 
 export async function getNotifications(silent: boolean) {
-  const { rows } = await pool.query<FindNotificationsResult>(sql, [silent]);
+  const params: unknown[] = [silent];
+  if (allowedGiteaUsernames) {
+    params.push([...allowedGiteaUsernames]);
+  }
+  const { rows } = await pool.query<FindNotificationsResult>(sql, params);
   return rows;
 }

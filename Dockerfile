@@ -12,6 +12,8 @@ RUN node build.mjs
 FROM node:lts-slim
 WORKDIR /app
 
+ENV NODE_ENV=production
+
 RUN useradd --shell /bin/false --uid 11293 --home-dir /app app
 USER app:app
 

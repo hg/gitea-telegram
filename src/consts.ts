@@ -35,3 +35,23 @@ export const giteaAuth = {
 };
 
 export const googleApiKey = process.env.GOOGLE_API_KEY || "";
+
+// Optional notification whitelist, chiefly a safety guard for
+// non-production runs against a production database. Set
+// ALLOWED_GITEA_USERNAMES to a comma-separated list of Gitea
+// usernames to notify only those users.
+function parseAllowedGiteaUsernames(): readonly string[] | null {
+  const usernames = (process.env.ALLOWED_GITEA_USERNAMES ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+  if (usernames.length > 0) {
+    return usernames;
+  }
+  if (process.env.NODE_ENV === "production") {
+    return null;
+  }
+  throw new Error("ALLOWED_GITEA_USERNAMES is empty and NODE_ENV ≠ production");
+}
+
+export const allowedGiteaUsernames = parseAllowedGiteaUsernames();
