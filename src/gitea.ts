@@ -120,6 +120,19 @@ function makeRequest<Request, Response>(
       response.on("data", (chunk) => chunks.push(chunk));
       response.on("end", () => {
         const raw = Buffer.concat(chunks).toString("utf8");
+        // An HTTP error must not be resolved as if it were a
+        // successful response: callers check response fields
+        // (e.g. html_url) or assume success outright, which turned
+        // failures such as a revoked token (401) into fake
+        // "success" replies and skipped fallbacks.
+        if (response.statusCode && response.statusCode >= 400) {
+          reject(
+            new Error(
+              `gitea api ${method} ${path} failed with ${response.statusCode}: ${raw}`
+            )
+          );
+          return;
+        }
         if (response.headers["content-type"]?.includes("json")) {
           try {
             const model: Response = JSON.parse(raw);

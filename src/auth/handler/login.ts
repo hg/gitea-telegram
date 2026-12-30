@@ -32,13 +32,20 @@ export async function loginHandler(
     return;
   }
 
-  const { access_token } = await GiteaApi.oauthToken({
-    client_id: oauth.clientId,
-    client_secret: oauth.clientSecret,
-    redirect_uri: oauth.redirectUrl,
-    grant_type: "authorization_code",
-    code,
-  });
+  let access_token: string;
+  try {
+    ({ access_token } = await GiteaApi.oauthToken({
+      client_id: oauth.clientId,
+      client_secret: oauth.clientSecret,
+      redirect_uri: oauth.redirectUrl,
+      grant_type: "authorization_code",
+      code,
+    }));
+  } catch (e) {
+    console.error("could not exchange oauth code for token", e);
+    res.status(500).send(msgGiteaAuthFailed);
+    return;
+  }
 
   if (!access_token) {
     res.status(500).send(msgGiteaAuthFailed);
