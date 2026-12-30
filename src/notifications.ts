@@ -1,4 +1,4 @@
-import { Markup, Telegraf, TelegramError } from "telegraf";
+import { Markup, Telegraf, TelegramError, Types } from "telegraf";
 import { marked } from "marked";
 import {
   FindNotificationsResult,
@@ -9,7 +9,6 @@ import { msgBeginIssue, msgUnsubIssue } from "./messages";
 import { GiteaApi } from "./gitea";
 import { saveMessage } from "./db/saveMessage";
 import { markNotificationRead } from "./db/markNotification";
-import { ExtraReplyMessage } from "telegraf/typings/telegram-types";
 import { suppress } from "./util";
 import { isTimeOff } from "./time";
 import { unsubscribeUserByChat } from "./db/unsubUserByChat";
@@ -449,9 +448,11 @@ async function sendImages({
 }: SendImagesRequest) {
   const fields: Record<string, string> = {
     chat_id: String(chatId),
-    reply_to_message_id: String(origMsgId),
+    reply_parameters: JSON.stringify({
+      message_id: origMsgId,
+      allow_sending_without_reply: true,
+    }),
     disable_notification: silent ? "true" : "false",
-    allow_sending_without_reply: "true",
   };
 
   const isPhoto = (a: DownloadedAttachment) => {
@@ -513,10 +514,10 @@ async function sendImages({
 function notificationExtra(
   notification: FindNotificationsResult,
   silent: boolean
-): ExtraReplyMessage {
+): Types.ExtraReplyMessage {
   return {
     parse_mode: "HTML",
-    disable_web_page_preview: true,
+    link_preview_options: { is_disabled: true },
     disable_notification: silent,
     ...Markup.inlineKeyboard([
       Markup.button.callback(

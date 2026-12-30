@@ -1,4 +1,4 @@
-import { Context, Markup, Telegraf } from "telegraf";
+import { Context, Markup, Telegraf, Types } from "telegraf";
 import {
   msgBeginIssue,
   msgChooseSubscription,
@@ -61,7 +61,6 @@ import {
   getCommentReceivers,
 } from "./db/getCommentReceivers";
 import { saveComment } from "./db/saveComment";
-import { ExtraEditMessageText } from "telegraf/typings/telegram-types";
 import { getEditCommentInfo } from "./db/getEditCommentInfo";
 import { findComment } from "./db/findComment";
 import { fixTokenOwner } from "./db/fixTokenOwner";
@@ -310,7 +309,7 @@ bot.command("subscribe", async (ctx) => {
   const msg = msgLoginOauth(ctx.chat.id);
 
   return await ctx.reply(msg, {
-    disable_web_page_preview: true,
+    link_preview_options: { is_disabled: true },
     parse_mode: "Markdown",
   });
 });
@@ -426,10 +425,12 @@ bot.on("edited_message", async (ctx) => {
 
   const msg = msgCommentEdited(response.html_url);
   await ctx.reply(msg, {
-    disable_web_page_preview: true,
+    link_preview_options: { is_disabled: true },
     parse_mode: "Markdown",
-    reply_to_message_id: editedMsgId,
-    allow_sending_without_reply: true,
+    reply_parameters: {
+      message_id: editedMsgId,
+      allow_sending_without_reply: true,
+    },
   });
 });
 
@@ -466,8 +467,8 @@ bot.on("text", async (ctx) => {
     return;
   }
 
-  const extra: ExtraEditMessageText = {
-    disable_web_page_preview: true,
+  const extra: Types.ExtraEditMessageText = {
+    link_preview_options: { is_disabled: true },
     parse_mode: "Markdown",
     ...Markup.inlineKeyboard([
       Markup.button.callback(msgDeleteComment, `deleteComment ${response.id}`),
@@ -477,8 +478,10 @@ bot.on("text", async (ctx) => {
   const msg = msgCommentSaved(response.html_url, []);
   const reply = await ctx.reply(msg, {
     ...extra,
-    reply_to_message_id: ctx.message.message_id,
-    allow_sending_without_reply: true,
+    reply_parameters: {
+      message_id: ctx.message.message_id,
+      allow_sending_without_reply: true,
+    },
   });
 
   await saveComment(ctx.message.message_id, origMsgId, response.id);
