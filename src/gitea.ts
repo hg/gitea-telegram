@@ -1,5 +1,6 @@
 import { giteaAuth, giteaUrl } from "./consts";
 import { Buffer } from "buffer";
+import http from "http";
 import https, { RequestOptions } from "https";
 
 export interface OAuthTokenRequest {
@@ -247,17 +248,38 @@ export class GiteaApi {
     return makeRequest(`token ${token}`, "PATCH", path, { body: comment });
   }
 
-  static downloadAttachment(url: string): Promise<Buffer> {
+  static downloadAttachment(url: string): Promise<{
+    buffer: Buffer;
+    contentType?: string;
+  }> {
     const options: RequestOptions = {
       headers: { Authorization: `token ${giteaAuth.token}` },
     };
+    const getter = url.startsWith("http://") ? http.get : https.get;
     return new Promise((resolve, reject) => {
-      https.get(url, options, (response) => {
+      getter(url, options, (response) => {
+        // Reject error/redirect responses (e.g. a redirect to the
+        // login page when the token is invalid) instead of
+        // resolving their HTML body as if it were the file.
+        if (response.statusCode && response.statusCode >= 300) {
+          response.resume();
+          reject(
+            new Error(
+              `download ${url} failed with ${response.statusCode}`
+            )
+          );
+          return;
+        }
         const chunks: Uint8Array[] = [];
         response.on("data", (chunk) => chunks.push(chunk));
-        response.on("end", () => resolve(Buffer.concat(chunks)));
+        response.on("end", () =>
+          resolve({
+            buffer: Buffer.concat(chunks),
+            contentType: response.headers["content-type"],
+          })
+        );
         response.on("error", (err) => reject(err));
-      });
+      }).on("error", reject);
     });
   }
 }

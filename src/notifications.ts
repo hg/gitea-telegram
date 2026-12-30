@@ -3,7 +3,7 @@ import {
   FindNotificationsResult,
   getNotifications,
 } from "./db/getNotifications";
-import { gitea, notificationCheckMs } from "./consts";
+import { gitea, notificationCheckMs, telegramToken } from "./consts";
 import { msgBeginIssue, msgReplyToThisMsg, msgUnsubIssue } from "./messages";
 import { GiteaApi } from "./gitea";
 import { saveMessage } from "./db/saveMessage";
@@ -16,12 +16,19 @@ import { CommentType } from "./db/types";
 
 let stopped = false;
 
-const reAttachment =
-  /!\[[^\]]*]\((\/attachments\/\w{8}-(?:\w{4}-){3}\w{12})\)/g;
+const reAttachment = /(!?)\[([^\]]*)\]\(([^)\s]+)\)/g;
+const reAttachmentUuid = /attachments\/([0-9a-fA-F-]{36})/;
+const reImageExtension = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+interface AttachmentRef {
+  url: string;
+  filename: string;
+  image: boolean;
+}
 
 interface Message {
   text: string;
-  images?: string[];
+  attachments?: AttachmentRef[];
 }
 
 function formatType(nt: FindNotificationsResult) {
@@ -76,62 +83,181 @@ function formatMessage(nt: FindNotificationsResult): Message {
     return { text: `🔔 ${header}` };
   }
 
-  const images: string[] = [];
+  const attachments: AttachmentRef[] = [];
 
-  const replacer = (_match: string, url: string) => {
-    images.push(`${repoUrl}${url}`);
-    return `(изображение ↓ №${images.length})`;
+  // Extract attachments before stripping markdown characters:
+  // the sanitizing replacements below remove the very brackets
+  // the attachment syntax is made of. Current Gitea writes
+  // relative destinations such as `![image.png](attachments/<uuid>)`
+  // and `[file.xlsx](attachments/<uuid>)`, older ones absolute
+  // `/attachments/<uuid>` paths.
+  const replacer = (
+    match: string,
+    bang: string,
+    label: string,
+    destination: string
+  ) => {
+    const uuid = destination.match(reAttachmentUuid)?.[1];
+    if (!uuid) {
+      return match;
+    }
+
+    const filename = label.trim() || `attachment-${uuid}`;
+    const image = bang === "!" || reImageExtension.test(filename);
+    attachments.push({
+      url: `${repoUrl}/attachments/${uuid}`,
+      filename,
+      image,
+    });
+
+    const kind = image ? "изображение" : "файл";
+    return `(${kind} ↓ №${attachments.length})`;
   };
 
   const comment = nt.comment_text
+    .replaceAll(reAttachment, replacer)
     .replaceAll("`", "")
     .replaceAll("\\", "")
     .replaceAll("[", "")
     .replaceAll("]", "")
     .replaceAll("_", "")
-    .replaceAll("*", "")
-    .replaceAll(reAttachment, replacer);
+    .replaceAll("*", "");
 
   return {
     text: `💭 ${header}\n\n\`\`\`\n${comment}\n\`\`\`\n_${msgReplyToThisMsg}_`,
-    images,
+    attachments,
   };
 }
 
+export interface DownloadedAttachment extends AttachmentRef {
+  buffer: Buffer;
+  contentType?: string;
+}
+
 export interface SendImagesRequest {
-  bot: Telegraf;
   chatId: number;
   origMsgId: number;
-  buffers: Buffer[];
+  attachments: DownloadedAttachment[];
   silent: boolean;
 }
 
+interface TelegramFilePart {
+  name: string;
+  filename: string;
+  buffer: Buffer;
+  contentType?: string;
+}
+
+// Telegraf's multipart upload (sendPhoto/sendMediaGroup/
+// sendDocument with a Buffer source) hangs up or stalls against
+// the Telegram API with current Node/telegraf versions, so file
+// uploads go through fetch/FormData directly.
+async function callTelegramUpload(
+  method: string,
+  fields: Record<string, string>,
+  files: TelegramFilePart[]
+) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    form.append(key, value);
+  }
+  for (const file of files) {
+    form.append(
+      file.name,
+      new Blob([new Uint8Array(file.buffer)], {
+        type: file.contentType,
+      }),
+      file.filename
+    );
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await fetch(
+      `https://api.telegram.org/bot${telegramToken}/${method}`,
+      { method: "POST", body: form, signal: controller.signal }
+    );
+    const body = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      description?: string;
+    } | null;
+    if (!response.ok || !body?.ok) {
+      throw new Error(
+        `telegram ${method} failed: ${body?.description ?? response.status}`
+      );
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function sendImages({
-  buffers,
-  bot,
+  attachments,
   chatId,
   silent,
   origMsgId,
 }: SendImagesRequest) {
-  const extra: ExtraReplyMessage = {
-    reply_to_message_id: origMsgId,
-    disable_notification: silent,
-    allow_sending_without_reply: true,
+  const fields: Record<string, string> = {
+    chat_id: String(chatId),
+    reply_to_message_id: String(origMsgId),
+    disable_notification: silent ? "true" : "false",
+    allow_sending_without_reply: "true",
   };
 
-  if (buffers.length === 1) {
-    await bot.telegram.sendPhoto(chatId, { source: buffers[0] }, extra);
+  const isPhoto = (a: DownloadedAttachment) => {
+    const contentType = a.contentType?.split(";")[0].trim().toLowerCase();
+    return (
+      a.image ||
+      (contentType?.startsWith("image/") &&
+        contentType !== "image/svg+xml")
+    );
+  };
+
+  const photos = attachments.filter(isPhoto);
+  const documents = attachments.filter((a) => !isPhoto(a));
+
+  if (photos.length === 1) {
+    await callTelegramUpload("sendPhoto", fields, [
+      {
+        name: "photo",
+        filename: photos[0].filename,
+        buffer: photos[0].buffer,
+        contentType: photos[0].contentType,
+      },
+    ]);
   }
 
-  if (buffers.length > 1) {
-    await bot.telegram.sendMediaGroup(
-      chatId,
-      buffers.map((source) => ({
-        type: "photo",
-        media: { source },
-      })),
-      extra
+  if (photos.length > 1) {
+    await callTelegramUpload(
+      "sendMediaGroup",
+      {
+        ...fields,
+        media: JSON.stringify(
+          photos.map((_photo, i) => ({
+            type: "photo",
+            media: `attach://file${i}`,
+          }))
+        ),
+      },
+      photos.map((photo, i) => ({
+        name: `file${i}`,
+        filename: photo.filename,
+        buffer: photo.buffer,
+        contentType: photo.contentType,
+      }))
     );
+  }
+
+  for (const document of documents) {
+    await callTelegramUpload("sendDocument", fields, [
+      {
+        name: "document",
+        filename: document.filename,
+        buffer: document.buffer,
+        contentType: document.contentType,
+      },
+    ]);
   }
 }
 
@@ -156,13 +282,18 @@ function notificationExtra(
   };
 }
 
-async function downloadImages(urls?: string[]): Promise<Buffer[]> {
-  if (!urls?.length) {
+async function downloadAttachments(
+  refs?: AttachmentRef[]
+): Promise<DownloadedAttachment[]> {
+  if (!refs?.length) {
     return [];
   }
-  const promises = urls.map(GiteaApi.downloadAttachment).map(suppress);
-  const results = await Promise.all(promises);
-  return results.filter(Boolean) as Buffer[];
+  const promises = refs.map(async (ref) => ({
+    ...ref,
+    ...(await GiteaApi.downloadAttachment(ref.url)),
+  }));
+  const results = await Promise.all(promises.map(suppress));
+  return results.filter(Boolean) as DownloadedAttachment[];
 }
 
 async function sendNotification(
@@ -171,7 +302,7 @@ async function sendNotification(
   silent: boolean
 ) {
   const message = formatMessage(notification);
-  const images = await downloadImages(message.images);
+  const attachments = await downloadAttachments(message.attachments);
   const extra = notificationExtra(notification, silent);
 
   // На большинство пользователей подписан только один чат, поэтому не
@@ -185,11 +316,10 @@ async function sendNotification(
       sent = true;
       await saveMessage(tgMsg.message_id, chatId, notification.id);
       await sendImages({
-        bot,
         chatId,
         silent,
         origMsgId: tgMsg.message_id,
-        buffers: images,
+        attachments,
       });
     } catch (e) {
       console.error("could not send message", chatId, e);
