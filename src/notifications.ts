@@ -4,7 +4,7 @@ import {
   getNotifications,
 } from "./db/getNotifications";
 import { gitea, notificationCheckMs, telegramToken } from "./consts";
-import { msgBeginIssue, msgReplyToThisMsg, msgUnsubIssue } from "./messages";
+import { msgBeginIssue, msgUnsubIssue } from "./messages";
 import { GiteaApi } from "./gitea";
 import { saveMessage } from "./db/saveMessage";
 import { markNotificationRead } from "./db/markNotification";
@@ -59,19 +59,173 @@ function formatType(nt: FindNotificationsResult) {
   }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeAttr(text: string): string {
+  return escapeHtml(text).replaceAll('"', "&quot;");
+}
+
+function stripTags(text: string): string {
+  return text.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+}
+
+// Convert a Gitea-flavored markdown comment (which may also carry
+// inline HTML such as <details>) to Telegram HTML parse_mode, so
+// plain text stays plain text and only actual code becomes <pre>.
+// Protected spans (code, generated tags) are stashed as
+// numbered placeholders so escaping and markdown passes cannot
+// mangle them. Unmatched markdown characters are left literal,
+// which is safe in HTML mode.
+function markdownToTelegramHtml(raw: string): string {
+  const stashBin: string[] = [];
+  const stash = (html: string) => {
+    stashBin.push(html);
+    return `\u0000${stashBin.length - 1}\u0000`;
+  };
+
+  let text = raw
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code: string) =>
+      stash(`<pre>${escapeHtml(code.replace(/\n$/, ""))}</pre>`)
+    )
+    .replace(/`([^`\n]+)`/g, (_m, code: string) =>
+      stash(`<code>${escapeHtml(code)}</code>`)
+    )
+    .replace(
+      /<((?:[a-z][a-z0-9+.-]*):\/\/[^>\s]+|[\w.-]+@[\w.-]+\.[a-z]{2,})>/gi,
+      "$1"
+    )
+    .replace(/<details\b[^>]*>/gi, () => stash("<blockquote>"))
+    .replace(/<\/details\s*>/gi, () => stash("</blockquote>"))
+    .replace(
+      /<summary\b[^>]*>([\s\S]*?)<\/summary>/gi,
+      (_m, inner: string) =>
+        // Summary gets its own line inside the quote, even when
+        // the source HTML puts the content right after it.
+        `${stash(`<b>${escapeHtml(stripTags(inner))}</b>`)}\n`
+    )
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?(p|div|li|ul|ol|tr|h[1-6])\b[^>]*>/gi, "\n")
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "");
+
+  const out: string[] = [];
+  let quoteBuffer: string[] = [];
+  let codeBuffer: string[] = [];
+  const flushQuote = () => {
+    if (quoteBuffer.length) {
+      out.push(
+        `${stash("<blockquote>")}${quoteBuffer.join("\n")}${stash(
+          "</blockquote>"
+        )}`
+      );
+      quoteBuffer = [];
+    }
+  };
+  const flushCode = () => {
+    if (codeBuffer.length) {
+      out.push(stash(`<pre>${escapeHtml(codeBuffer.join("\n"))}</pre>`));
+      codeBuffer = [];
+    }
+  };
+
+  for (const line of text.split("\n")) {
+    const indented = line.match(/^(?: {4}|\t)(.*)$/);
+    if (indented) {
+      flushQuote();
+      codeBuffer.push(indented[1]);
+      continue;
+    }
+    flushCode();
+
+    const quote = line.match(/^>\s?(.*)$/);
+    if (quote) {
+      quoteBuffer.push(quote[1]);
+      continue;
+    }
+    flushQuote();
+
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      out.push(`${stash("<b>")}${heading[1]}${stash("</b>")}`);
+      continue;
+    }
+
+    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+      out.push("──────────");
+      continue;
+    }
+
+    const task = line.match(/^\s*[-*+]\s+\[(x|X| )\]\s+(.*)$/);
+    if (task) {
+      out.push(`${task[1] === " " ? "☐" : "☑"} ${task[2]}`);
+      continue;
+    }
+
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    if (bullet) {
+      out.push(`• ${bullet[1]}`);
+      continue;
+    }
+
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      const cells = line
+        .trim()
+        .replace(/^\||\|$/g, "")
+        .split("|")
+        .map((cell) => cell.trim());
+      if (!cells.every((cell) => /^:?-{1,}:?$/.test(cell))) {
+        out.push(cells.join(" · "));
+      }
+      continue;
+    }
+
+    out.push(line);
+  }
+  flushCode();
+  flushQuote();
+  text = out.join("\n");
+
+  text = escapeHtml(text).replace(
+    /\[([^\]]+)\]\(((?:[^()]+|\([^()]*\))*)\)/g,
+    (_m, label: string, url: string) =>
+      `<a href="${url.replaceAll('"', "&quot;")}">${label}</a>`
+  );
+
+  text = text
+    .replace(/\*\*([\s\S]+?)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^\w])__([\s\S]+?)__(?![\w])/gm, "$1<b>$2</b>")
+    .replace(/~~([\s\S]+?)~~/g, "<s>$1</s>")
+    .replace(/\*([^*\n]+)\*/g, "<i>$1</i>")
+    .replace(/(^|[^\w])_([^_]+?)_(?![\w])/gm, "$1<i>$2</i>");
+
+  return text
+    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => stashBin[Number(i)] ?? "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function formatHeader(nt: FindNotificationsResult) {
   const repoUrl = gitea + nt.repo_name;
   const issueUrl = gitea + nt.repo_name + "/issues/" + nt.issue_index;
   const authorUrl = gitea + nt.author_name;
 
-  const repo = `[${nt.repo_name}](${repoUrl})`;
-  const author = `[${nt.author_name}](${authorUrl})`;
-  const type = formatType(nt);
-  const issue = `[#${nt.issue_index} «${nt.issue_name}»](${issueUrl})`;
+  const repo = `<a href="${escapeAttr(repoUrl)}">${escapeHtml(
+    nt.repo_name
+  )}</a>`;
+  const author = `<a href="${escapeAttr(authorUrl)}">${escapeHtml(
+    nt.author_name
+  )}</a>`;
+  const issue = `<a href="${escapeAttr(issueUrl)}">#${nt.issue_index} «${escapeHtml(
+    nt.issue_name
+  )}»</a>`;
 
-  const line0 = `в ${repo} от ${author}`.trim();
-  const line1 = `${type}\n${issue}`.trim();
-  const header = `${line0}\n\n${line1}`;
+  const header = `в ${repo} от ${author}\n<b>${escapeHtml(
+    formatType(nt)
+  )}:</b> ${issue}`;
 
   return { repoUrl, header };
 }
@@ -85,11 +239,10 @@ function formatMessage(nt: FindNotificationsResult): Message {
 
   const attachments: AttachmentRef[] = [];
 
-  // Extract attachments before stripping markdown characters:
-  // the sanitizing replacements below remove the very brackets
-  // the attachment syntax is made of. Current Gitea writes
-  // relative destinations such as `![image.png](attachments/<uuid>)`
-  // and `[file.xlsx](attachments/<uuid>)`, older ones absolute
+  // Extract attachments before converting the rest of the
+  // comment: current Gitea writes relative destinations such as
+  // `![image.png](attachments/<uuid>)` and
+  // `[file.xlsx](attachments/<uuid>)`, older ones absolute
   // `/attachments/<uuid>` paths.
   const replacer = (
     match: string,
@@ -114,17 +267,12 @@ function formatMessage(nt: FindNotificationsResult): Message {
     return `(${kind} ↓ №${attachments.length})`;
   };
 
-  const comment = nt.comment_text
-    .replaceAll(reAttachment, replacer)
-    .replaceAll("`", "")
-    .replaceAll("\\", "")
-    .replaceAll("[", "")
-    .replaceAll("]", "")
-    .replaceAll("_", "")
-    .replaceAll("*", "");
+  const comment = markdownToTelegramHtml(
+    nt.comment_text.replaceAll(reAttachment, replacer)
+  );
 
   return {
-    text: `💭 ${header}\n\n\`\`\`\n${comment}\n\`\`\`\n_${msgReplyToThisMsg}_`,
+    text: `💭 ${header}\n\n${comment}`,
     attachments,
   };
 }
@@ -266,7 +414,7 @@ function notificationExtra(
   silent: boolean
 ): ExtraReplyMessage {
   return {
-    parse_mode: "Markdown",
+    parse_mode: "HTML",
     disable_web_page_preview: true,
     disable_notification: silent,
     ...Markup.inlineKeyboard([

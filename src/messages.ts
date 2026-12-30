@@ -132,23 +132,19 @@ export const msgSubscribed = (username: string) => `
 `;
 
 export const msgDeleteComment = `
-🗑 Удалить комментарий
+Удалить комментарий
 `;
 
 export const msgBeginIssue = `
-🕓 начать
+Начать таймер
 `;
 
 export const msgStopIssue = `
-🕓 остановить
+Остановить таймер
 `;
 
 export const msgUnsubIssue = `
-🔕 задачу
-`;
-
-export const msgReplyToThisMsg = `
-Ответ на это сообщение отправит комментарий в задачу.
+Отписаться
 `;
 
 export const msgNoSubscriptions = `
@@ -164,7 +160,7 @@ export const msgUserSettings = (name: string) => `
 `;
 
 export const msgTimeOffNotifications = `
-📣 Уведомления в нерабочее время
+Уведомления в нерабочее время
 `;
 
 export const msgUnknownSetting = `
