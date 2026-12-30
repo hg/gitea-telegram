@@ -14,6 +14,7 @@ import (
 	"html"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -146,6 +147,9 @@ func assertValidTelegramHTML(t *testing.T, s string) {
 			}
 			stack = stack[:len(stack)-1]
 		} else {
+			if name == "blockquote" && slices.Contains(stack, name) {
+				t.Fatalf("nested blockquote in %q", s)
+			}
 			stack = append(stack, name)
 		}
 	}
@@ -309,6 +313,12 @@ func TestEmptyEntities(t *testing.T) {
 		"[](https://example.com)":                `<a href="https://example.com">https://example.com</a>`,
 		"<details></details>":                    "",
 		"<details><summary></summary></details>": "",
+		"<details><summary></summary>body</details>": "<blockquote>body</blockquote>",
+		"<details>\n\n</details>":                    "",
+		"<details>":                                  "",
+		"<details><summary>":                         "",
+		"a <summary></summary> b":                    "a  b",
+		"a<summary>&nbsp;</summary>b":                "a\u00a0b",
 	} {
 		if got := markdownToTelegramHtml(in); got != want {
 			t.Errorf("%q:\n got: %q\nwant: %q", in, got, want)
@@ -326,6 +336,29 @@ func TestEmptyEntities(t *testing.T) {
 	}
 	if strings.Contains(msg.Text, " от <a") {
 		t.Errorf("author segment present despite nil author: %q", msg.Text)
+	}
+}
+
+func TestMarkdownPreservesLiteralCode(t *testing.T) {
+	in := "```go\nfirst <tag>\n\n\n\nsecond &copy;\n```"
+	want := "<pre><code class=\"language-go\">first &lt;tag&gt;\n\n\n\nsecond &amp;copy;</code></pre>"
+	if got := markdownToTelegramHtml(in); got != want {
+		t.Errorf("code block changed: %q", got)
+	}
+}
+
+func TestMarkdownHandlesRawHTMLDetailsAndTable(t *testing.T) {
+	in := `<details data-label="a > b"><summary>Title</summary>**body** &lt;tag&gt;</details>` +
+		"\n\n" + `<table><tr><td>one<td>two<tr><td>three<td>four</table>`
+	got := markdownToTelegramHtml(in)
+	assertValidTelegramHTML(t, got)
+	for _, want := range []string{
+		"<blockquote><b>Title</b>\n<b>body</b> &lt;tag&gt;</blockquote>",
+		"<pre>one    two\nthree  four</pre>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
 	}
 }
 

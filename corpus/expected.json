@@ -427,7 +427,7 @@
       "comment_text": "> outer\n> > inner\n> back to outer"
     },
     "output": {
-      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote>outer\n\n<blockquote>inner\nback to outer</blockquote></blockquote>",
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote>outer\n\ninner\nback to outer</blockquote>",
       "attachments": []
     }
   },
@@ -589,7 +589,7 @@
       "comment_text": "a & b < c > d, \\*literal\\*, &amp; entity, &copy; entity, \"quotes\" 'single'"
     },
     "output": {
-      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\na &amp; b &lt; c &gt; d, *literal*, &amp; entity, © entity, \"quotes\" 'single'",
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\na &amp; b &lt; c &gt; d, *literal*, &amp; entity, © entity, &quot;quotes&quot; 'single'",
       "attachments": []
     }
   },
@@ -643,7 +643,7 @@
       "comment_text": "<details>\n<summary>Click me</summary>\n\nbody with **bold**\n\n- item one\n- item two\n\n</details>\nafter"
     },
     "output": {
-      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote><b>Click me</b>\nbody with <b>bold</b>\n\n• item one\n• item two</blockquote>\n\nafter",
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote>\n<b>Click me</b>\n\nbody with <b>bold</b>\n\n• item one\n• item two\n\n</blockquote>\n\nafter",
       "attachments": []
     }
   },
@@ -1157,7 +1157,7 @@
       "comment_text": "<details><summary>outer</summary><details><summary>inner</summary>deep</details></details>"
     },
     "output": {
-      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote><b>outer</b>\n<blockquote><b>inner</b>\ndeep</blockquote></blockquote>",
+      "text": "💭 в <a href=\"https://example.com/acme/widgets\">acme/widgets</a> от <a href=\"https://example.com/alice\">alice</a>\n<b>Комментарий:</b> <a href=\"https://example.com/acme/widgets/issues/42\">#42 «Something broke»</a>\n\n<blockquote><b>outer</b>\n<b>inner</b>\ndeep\n</blockquote>",
       "attachments": []
     }
   },
