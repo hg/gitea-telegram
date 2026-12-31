@@ -112,7 +112,7 @@ func (a *App) toggleSetting(c *telegram.Context) error {
 	}
 	switch setting {
 	case settingNotifyAlways:
-		result, err := a.store.ToggleSetting(c.Ctx, chatID, userID, settingNotifyAlways)
+		result, err := a.store.ToggleNotifyAlways(c.Ctx, chatID, userID)
 		if err != nil {
 			return err
 		}

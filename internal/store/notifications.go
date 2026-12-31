@@ -1,10 +1,8 @@
-package main
+package store
 
 import (
 	"context"
 	"fmt"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // CommentType values (subset used by the bot).
@@ -21,8 +19,8 @@ const (
 )
 
 const (
-	notificationUnread = 1
-	notificationRead   = 2
+	NotificationUnread = 1
+	NotificationRead   = 2
 )
 
 type Notification struct {
@@ -79,17 +77,15 @@ func notificationsSQL(withAllowlist bool) string {
       AND (NOT $1 OR sub.notify_always)
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
     ORDER BY 1
-`, joinReceiver, notificationUnread, filterReceiver, "0,1,2,9,27,28,22,21,32")
+`, joinReceiver, NotificationUnread, filterReceiver, "0,1,2,9,27,28,22,21,32")
 }
 
 func (s *Store) GetNotifications(ctx context.Context, silent bool) ([]Notification, error) {
-	var rows pgx.Rows
-	var err error
+	args := []any{silent}
 	if s.allowed != nil {
-		rows, err = s.pool.Query(ctx, s.sqlNotificationsAllowed, silent, s.allowed)
-	} else {
-		rows, err = s.pool.Query(ctx, s.sqlNotificationsAll, silent)
+		args = append(args, s.allowed)
 	}
+	rows, err := s.pool.Query(ctx, s.notificationQuery, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,12 +114,12 @@ func (s *Store) GetNotifications(ctx context.Context, silent bool) ([]Notificati
 
 const sqlMarkNotificationRead = `
     UPDATE notification
-    SET status = 2
+    SET status = $2
     WHERE id = $1
 `
 
 func (s *Store) MarkNotificationRead(ctx context.Context, notificationID int64) (bool, error) {
-	return s.execBool(ctx, sqlMarkNotificationRead, notificationID)
+	return s.execBool(ctx, sqlMarkNotificationRead, notificationID, NotificationRead)
 }
 
 const sqlSaveMessage = `

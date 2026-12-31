@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
-func (m *messageCatalog) notificationExtra(nt *Notification, silent bool) *telegram.SendMessageExtra {
+func (m *messageCatalog) notificationExtra(nt *store.Notification, silent bool) *telegram.SendMessageExtra {
 	return &telegram.SendMessageExtra{
 		ParseMode:           "HTML",
 		LinkPreviewOptions:  &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
@@ -24,7 +25,7 @@ func (m *messageCatalog) notificationExtra(nt *Notification, silent bool) *teleg
 	}
 }
 
-func (a *App) sendNotification(ctx context.Context, nt *Notification, silent bool) {
+func (a *App) sendNotification(ctx context.Context, nt *store.Notification, silent bool) {
 	messages := a.cfg.Messages
 	message := messages.formatNotification(nt, a.cfg.GiteaURL)
 	attachments := downloadAttachments(ctx, a.gitea, message.Attachments)

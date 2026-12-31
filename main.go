@@ -17,13 +17,15 @@ import (
 	"time"
 
 	"github.com/hg/gitea-telegram/internal/gitea"
+	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegram"
 	"github.com/hg/gitea-telegram/internal/timeoff"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type App struct {
 	cfg     *Config
-	store   *Store
+	store   *store.Store
 	bot     *telegram.Bot
 	gitea   *gitea.Client
 	timeOff *timeoff.Schedule
@@ -38,18 +40,18 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	store, err := NewStore(cfg)
+	pool, err := openDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	defer store.Close()
-	if err := store.Ping(ctx); err != nil {
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("could not connect to database: %w", err)
 	}
 
 	app := &App{
 		cfg:     cfg,
-		store:   store,
+		store:   store.New(pool, cfg.AllowedUsernames),
 		bot:     telegram.NewBot(cfg.TelegramToken, nil, ""),
 		gitea:   gitea.NewClient(cfg.GiteaURL, cfg.GiteaToken),
 		timeOff: timeoff.NewSchedule(cfg.TimeOff),
@@ -125,6 +127,20 @@ func run() error {
 	}
 	slog.Info("stopping pg pool")
 	return fatalErr
+}
+
+func openDatabase(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
+	poolCfg, err := pgxpool.ParseConfig("")
+	if err != nil {
+		return nil, err
+	}
+	poolCfg.ConnConfig.Host = cfg.DBHost
+	poolCfg.ConnConfig.Port = uint16(cfg.DBPort)
+	poolCfg.ConnConfig.User = cfg.DBUser
+	poolCfg.ConnConfig.Password = cfg.DBPass
+	poolCfg.ConnConfig.Database = cfg.DBName
+	poolCfg.MaxConns = 10
+	return pgxpool.NewWithConfig(ctx, poolCfg)
 }
 
 func main() {

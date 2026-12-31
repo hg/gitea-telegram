@@ -4,19 +4,27 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/timeoff"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type testApp struct {
+	*App
+	pool *pgxpool.Pool
+}
 
 // newTestApp wires an App to the throwaway Postgres database and to fake
 // Gitea/Telegram HTTP servers.
 func newTestApp(t *testing.T, allowed []string,
 	tgResponder func(recordedCall) apiReply,
-	giteaResponder func(recordedGiteaRequest) giteaReply) (*App, *fakeTelegram, *fakeGitea) {
+	giteaResponder func(recordedGiteaRequest) giteaReply) (*testApp, *fakeTelegram, *fakeGitea) {
 	t.Helper()
-	store, cfg := newTestStore(t, allowed)
+	pool, cfg := newTestDB(t)
+	cfg.AllowedUsernames = allowed
 	app, telegram, gitea := newHTTPTestApp(t, cfg, tgResponder, giteaResponder)
-	app.store = store
-	return app, telegram, gitea
+	app.store = store.New(pool, cfg.AllowedUsernames)
+	return &testApp{App: app, pool: pool}, telegram, gitea
 }
 
 func newHTTPTestApp(t *testing.T, cfg *Config,

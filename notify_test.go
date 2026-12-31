@@ -5,27 +5,30 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/store"
 	"time"
 
 	tg "github.com/hg/gitea-telegram/internal/telegram"
 	"github.com/hg/gitea-telegram/internal/timeoff"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func seedNotification(t *testing.T, store *Store, comment string) {
+func seedNotification(t *testing.T, pool *pgxpool.Pool, comment string) {
 	t.Helper()
-	seedBasic(t, store)
-	dbExec(t, store, `INSERT INTO public.comment(id, issue_id, poster_id, content)
+	seedBasic(t, pool)
+	dbExec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content)
 		VALUES (500, 100, 2, $1)`, comment)
-	dbExec(t, store, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
+	dbExec(t, pool, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
 		VALUES (1, 1, 10, 100, 500, EXTRACT(EPOCH FROM NOW())),
 		       (2, 2, 10, 100, 500, EXTRACT(EPOCH FROM NOW()))`)
-	dbExec(t, store, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 100), (2, 200)`)
+	dbExec(t, pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 100), (2, 200)`)
 }
 
-func assertNotificationStatus(t *testing.T, store *Store, id int64, want int) {
+func assertNotificationStatus(t *testing.T, pool *pgxpool.Pool, id int64, want int) {
 	t.Helper()
 	var status int
-	if err := store.pool.QueryRow(t.Context(), `SELECT status FROM public.notification WHERE id = $1`, id).Scan(&status); err != nil {
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM public.notification WHERE id = $1`, id).Scan(&status); err != nil {
 		t.Fatal(err)
 	}
 	if status != want {
@@ -45,8 +48,8 @@ func TestPollDeliversAndRecordsOnlyAllowlistedNotifications(t *testing.T) {
 		}
 		return giteaReply{Status: http.StatusNotFound}
 	})
-	seedNotification(t, app.store, "**Comment** [missing.txt](attachments/"+missingUUID+") [file.txt](attachments/"+uuid+")")
-	dbExec(t, app.store, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
+	seedNotification(t, app.pool, "**Comment** [missing.txt](attachments/"+missingUUID+") [file.txt](attachments/"+uuid+")")
+	dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
 	// Force off-hours so this test is independent of when the suite runs.
 	app.timeOff = timeoff.NewSchedule(timeoff.Config{Location: time.UTC})
 
@@ -91,10 +94,10 @@ func TestPollDeliversAndRecordsOnlyAllowlistedNotifications(t *testing.T) {
 		t.Errorf("Gitea download attempts by path = %v", requested)
 	}
 
-	assertNotificationStatus(t, app.store, 1, notificationRead)
-	assertNotificationStatus(t, app.store, 2, notificationUnread)
+	assertNotificationStatus(t, app.pool, 1, store.NotificationRead)
+	assertNotificationStatus(t, app.pool, 2, store.NotificationUnread)
 	issue, found, err := app.store.GetIssueForComment(t.Context(), 50)
-	want := IssueForComment{Token: "alice-token", Slug: "acme/widgets", IssueIndex: 7}
+	want := store.IssueForComment{Token: "alice-token", Slug: "acme/widgets", IssueIndex: 7}
 	if err != nil || !found || *issue != want {
 		t.Errorf("reply target = %+v, found=%v, err=%v; want %+v", issue, found, err, want)
 	}
@@ -108,9 +111,9 @@ func TestPollDeliveryFailures(t *testing.T) {
 		wantFailedSub     int
 		wantStatus        int
 	}{
-		{"retry when no chat received the message", 500, false, 1, notificationUnread},
-		{"consume when any chat received the message", 500, true, 1, notificationRead},
-		{"remove blocked chat without consuming the notification", 403, false, 0, notificationUnread},
+		{"retry when no chat received the message", 500, false, 1, store.NotificationUnread},
+		{"consume when any chat received the message", 500, true, 1, store.NotificationRead},
+		{"remove blocked chat without consuming the notification", 403, false, 0, store.NotificationUnread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, telegram, _ := newTestApp(t, []string{"alice"}, func(call recordedCall) apiReply {
@@ -119,16 +122,16 @@ func TestPollDeliveryFailures(t *testing.T) {
 				}
 				return tgOK()(call)
 			}, nil)
-			seedNotification(t, app.store, "test comment")
+			seedNotification(t, app.pool, "test comment")
 			if tc.addSuccessfulChat {
-				dbExec(t, app.store, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 101)`)
+				dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 101)`)
 			}
 			if tc.failedChatCode == 403 {
-				dbExec(t, app.store, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (2, 100)`)
+				dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (2, 100)`)
 			}
 
 			app.processNotifications(t.Context())
-			assertNotificationStatus(t, app.store, 1, tc.wantStatus)
+			assertNotificationStatus(t, app.pool, 1, tc.wantStatus)
 			app.processNotifications(t.Context())
 
 			attempts := map[float64]int{}
@@ -138,7 +141,7 @@ func TestPollDeliveryFailures(t *testing.T) {
 				attempts[chatID]++
 			}
 			wantFailureAttempts, wantSuccessAttempts := 1, 0
-			if tc.wantStatus == notificationUnread && tc.wantFailedSub == 1 {
+			if tc.wantStatus == store.NotificationUnread && tc.wantFailedSub == 1 {
 				wantFailureAttempts = 2
 			}
 			if tc.addSuccessfulChat {
@@ -161,9 +164,9 @@ func TestPollDeliveryFailures(t *testing.T) {
 
 func TestPollDoesNotResendWhenSavingDeliveredMessageFails(t *testing.T) {
 	app, telegram, _ := newTestApp(t, []string{"alice"}, tgOK(), nil)
-	seedNotification(t, app.store, "test comment")
+	seedNotification(t, app.pool, "test comment")
 	// The Telegram response's ID already belongs to a different notification.
-	dbExec(t, app.store, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (50, 200, 2)`)
+	dbExec(t, app.pool, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (50, 200, 2)`)
 
 	app.processNotifications(t.Context())
 	app.processNotifications(t.Context())
@@ -171,9 +174,9 @@ func TestPollDoesNotResendWhenSavingDeliveredMessageFails(t *testing.T) {
 	if calls := methodCalls(telegram, "sendMessage"); len(calls) != 1 {
 		t.Errorf("delivered message was sent %d times, want once", len(calls))
 	}
-	assertNotificationStatus(t, app.store, 1, notificationRead)
+	assertNotificationStatus(t, app.pool, 1, store.NotificationRead)
 	var notificationID int64
-	if err := app.store.pool.QueryRow(t.Context(), `SELECT notification_id FROM telegram.message WHERE message_id = 50`).Scan(&notificationID); err != nil {
+	if err := app.pool.QueryRow(t.Context(), `SELECT notification_id FROM telegram.message WHERE message_id = 50`).Scan(&notificationID); err != nil {
 		t.Fatal(err)
 	}
 	if notificationID != 2 {
@@ -199,7 +202,7 @@ func TestPollAttachmentFailureDoesNotRetryDeliveredText(t *testing.T) {
 			}, func(recordedGiteaRequest) giteaReply {
 				return giteaReply{ContentType: "text/plain", Body: "data"}
 			})
-			seedNotification(t, app.store, "[file.txt](attachments/22222222-2222-2222-2222-222222222222)")
+			seedNotification(t, app.pool, "[file.txt](attachments/22222222-2222-2222-2222-222222222222)")
 
 			app.processNotifications(t.Context())
 			app.processNotifications(t.Context())
@@ -208,7 +211,7 @@ func TestPollAttachmentFailureDoesNotRetryDeliveredText(t *testing.T) {
 			if len(calls) != 2 || calls[0].Method != "sendMessage" || calls[1].Method != "sendDocument" {
 				t.Errorf("want a successful text send and one failed upload, got %+v", calls)
 			}
-			assertNotificationStatus(t, app.store, 1, notificationRead)
+			assertNotificationStatus(t, app.pool, 1, store.NotificationRead)
 			if subs, err := app.store.FindSubscriptions(t.Context(), 100); err != nil || len(subs) != tc.wantSubs {
 				t.Errorf("subscriptions after upload failure = %+v, err=%v; want %d", subs, err, tc.wantSubs)
 			}

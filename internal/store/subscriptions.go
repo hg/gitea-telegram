@@ -1,9 +1,8 @@
-package main
+package store
 
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -107,26 +106,17 @@ func (s *Store) SaveToken(ctx context.Context, userID int64, token string) (bool
 	return s.execBool(ctx, sqlSaveToken, userID, token)
 }
 
-var settingColumns = map[string]string{
-	"notify_always": "notify_always",
-}
+const sqlToggleNotifyAlways = `
+    UPDATE telegram.subscription
+    SET notify_always = NOT notify_always
+    WHERE chat_id = $1 AND user_id = $2
+    RETURNING notify_always
+`
 
-// ToggleSetting flips an allowlisted subscription column and
-// returns its new value, or nil when no subscription row matched.
-func (s *Store) ToggleSetting(ctx context.Context, chatID, userID int64, setting string) (*bool, error) {
-	column, ok := settingColumns[setting]
-	if !ok {
-		return nil, fmt.Errorf("unknown setting column: %s", setting)
-	}
-	sql := fmt.Sprintf(`
-      UPDATE telegram.subscription
-      SET %s = NOT %s
-      WHERE chat_id = $1
-        AND user_id = $2
-      RETURNING %s
-  `, column, column, column)
+// ToggleNotifyAlways returns the new value, or nil when no subscription matched.
+func (s *Store) ToggleNotifyAlways(ctx context.Context, chatID, userID int64) (*bool, error) {
 	var v bool
-	err := s.pool.QueryRow(ctx, sql, chatID, userID).Scan(&v)
+	err := s.pool.QueryRow(ctx, sqlToggleNotifyAlways, chatID, userID).Scan(&v)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

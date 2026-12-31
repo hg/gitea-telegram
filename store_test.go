@@ -4,21 +4,24 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/store"
 )
 
 func TestGetNotifications(t *testing.T) {
 	t.Parallel()
-	store, cfg := newTestStore(t, []string{"alice"})
-	seedBasic(t, store)
-	dbExec(t, store, `UPDATE public."user" SET name = 'Alice' WHERE id = 1`)
-	dbExec(t, store, `INSERT INTO public.comment(id, issue_id, poster_id, content, type) VALUES
+	pool, _ := newTestDB(t)
+	allowed := store.New(pool, []string{"alice"})
+	seedBasic(t, pool)
+	dbExec(t, pool, `UPDATE public."user" SET name = 'Alice' WHERE id = 1`)
+	dbExec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content, type) VALUES
 		(1000, 101, 2, 'please review', 21),
 		(1001, 100, 2, '', 1),
 		(1002, 100, 2, 'pushed commits', 29)`)
-	dbExec(t, store, `INSERT INTO telegram.subscription(user_id, chat_id, notify_always) VALUES
+	dbExec(t, pool, `INSERT INTO telegram.subscription(user_id, chat_id, notify_always) VALUES
 		(1, 100, TRUE), (1, 101, FALSE), (2, 200, FALSE)`)
 	// 5: already read; 6: too old; 7: PR push; 8: no subscription.
-	dbExec(t, store, `
+	dbExec(t, pool, `
 		WITH ts AS (SELECT EXTRACT(EPOCH FROM NOW())::bigint AS now)
 		INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, status, updated_unix)
 		SELECT v.id, v.user_id, 10, v.issue_id, v.comment_id, v.status, ts.now - v.age
@@ -33,21 +36,15 @@ func TestGetNotifications(t *testing.T) {
 			(8, 249, 100, NULL, 1, 0)
 		) AS v(id, user_id, issue_id, comment_id, status, age)`)
 
-	unrestrictedCfg := *cfg
-	unrestrictedCfg.AllowedUsernames = nil
-	unrestricted, err := NewStore(&unrestrictedCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(unrestricted.Close)
+	unrestricted := store.New(pool, nil)
 
 	for _, tc := range []struct {
 		name   string
-		store  *Store
+		store  *store.Store
 		silent bool
 		want   map[int64][]int64
 	}{
-		{"allowlist uses receiver's lowercase name", store, false, map[int64][]int64{1: {100, 101}, 3: {100, 101}, 4: {100, 101}}},
+		{"allowlist uses receiver's lowercase name", allowed, false, map[int64][]int64{1: {100, 101}, 3: {100, 101}, 4: {100, 101}}},
 		{"unrestricted includes other subscribed users", unrestricted, false, map[int64][]int64{1: {100, 101}, 2: {200}, 3: {100, 101}, 4: {100, 101}}},
 		{"off hours only includes notify-always chats", unrestricted, true, map[int64][]int64{1: {100}, 3: {100}, 4: {100}}},
 	} {
@@ -64,11 +61,11 @@ func TestGetNotifications(t *testing.T) {
 				case 1:
 					if n.ReceiverID != 1 || !n.IsPull || n.RepoName != "acme/widgets" || n.IssueIndex != 8 ||
 						derefStr(n.AuthorName) != "bob" || derefStr(n.CommentText) != "please review" ||
-						n.CommentType == nil || *n.CommentType != CommentTypeCode {
+						n.CommentType == nil || *n.CommentType != store.CommentTypeCode {
 						t.Errorf("code notification = %+v", n)
 					}
 				case 2:
-					if n.CommentText != nil || n.CommentType == nil || *n.CommentType != CommentTypeReopen {
+					if n.CommentText != nil || n.CommentType == nil || *n.CommentType != store.CommentTypeReopen {
 						t.Errorf("empty reopen comment = %+v", n)
 					}
 				case 3, 4:

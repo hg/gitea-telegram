@@ -39,13 +39,13 @@ func TestOAuthSubscription(t *testing.T) {
 				}
 				return giteaReply{Status: 404}
 			})
-			seedBasic(t, app.store)
-			dbExec(t, app.store, `INSERT INTO public.access_token(uid, token_last_eight)
+			seedBasic(t, app.pool)
+			dbExec(t, app.pool, `INSERT INTO public.access_token(uid, token_last_eight)
 				VALUES (900, '12345678'), (900, '87654321')`)
 			if tc.existing {
-				dbExec(t, app.store, `INSERT INTO telegram.subscription(user_id, chat_id, notify_always)
+				dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id, notify_always)
 					VALUES (1, $1, FALSE)`, fakeChatID)
-				dbExec(t, app.store, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'revoked-token')`)
+				dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'revoked-token')`)
 			}
 			app.registerHandlers()
 
@@ -129,7 +129,7 @@ func TestOAuthSubscription(t *testing.T) {
 			}
 			for suffix, want := range map[string]int{"12345678": 1, "87654321": 900} {
 				var uid int
-				err := app.store.pool.QueryRow(t.Context(), `SELECT uid FROM public.access_token WHERE token_last_eight=$1`, suffix).Scan(&uid)
+				err := app.pool.QueryRow(t.Context(), `SELECT uid FROM public.access_token WHERE token_last_eight=$1`, suffix).Scan(&uid)
 				if err != nil || uid != want {
 					t.Errorf("token owner for %s = %d, err=%v; want %d", suffix, uid, err, want)
 				}

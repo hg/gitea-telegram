@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/hg/gitea-telegram/internal/store"
 )
 
 var (
@@ -23,35 +25,35 @@ type formattedMessage struct {
 	Attachments []AttachmentRef
 }
 
-func (m *messageCatalog) notificationType(nt *Notification) string {
+func (m *messageCatalog) notificationType(nt *store.Notification) string {
 	var ct int32 = -1
 	if nt.CommentType != nil {
 		ct = *nt.CommentType
 	}
 	switch ct {
-	case CommentTypeComment:
+	case store.CommentTypeComment:
 		return m.commentEvent
-	case CommentTypeReopen:
+	case store.CommentTypeReopen:
 		if nt.IsPull {
 			return m.pullReopenedEvent
 		}
 		return m.issueReopenedEvent
-	case CommentTypeClose:
+	case store.CommentTypeClose:
 		if nt.IsPull {
 			return m.pullCloseEvent
 		}
 		return m.issueCloseEvent
-	case CommentTypeAssignees:
+	case store.CommentTypeAssignees:
 		return m.assignEvent
-	case CommentTypeReviewRequest:
+	case store.CommentTypeReviewRequest:
 		return m.reviewRequestedEvent
-	case CommentTypeDismissReview:
+	case store.CommentTypeDismissReview:
 		return m.reviewDismissedEvent
-	case CommentTypeReview:
+	case store.CommentTypeReview:
 		return m.reviewPostedEvent
-	case CommentTypeCode:
+	case store.CommentTypeCode:
 		return m.codeCommentEvent
-	case CommentTypeMergePull:
+	case store.CommentTypeMergePull:
 		return m.pullMergedEvent
 	default:
 		if nt.IssueClosed {
@@ -67,7 +69,7 @@ func (m *messageCatalog) notificationType(nt *Notification) string {
 	}
 }
 
-func (m *messageCatalog) notificationHeader(nt *Notification, giteaURL, repoURL string) string {
+func (m *messageCatalog) notificationHeader(nt *store.Notification, giteaURL, repoURL string) string {
 	issueURL := repoURL + "/issues/" + fmt.Sprint(nt.IssueIndex)
 
 	repo := `<a href="` + escapeAttr(repoURL) + `">` + escapeHtml(nt.RepoName) + `</a>`
@@ -82,7 +84,7 @@ func (m *messageCatalog) notificationHeader(nt *Notification, giteaURL, repoURL 
 	return fmt.Sprintf(m.notificationHeaderFormat, repo, authorPart, escapeHtml(m.notificationType(nt)), issue)
 }
 
-func (m *messageCatalog) formatNotification(nt *Notification, giteaURL string) formattedMessage {
+func (m *messageCatalog) formatNotification(nt *store.Notification, giteaURL string) formattedMessage {
 	repoURL := giteaURL + nt.RepoName
 	header := m.notificationHeader(nt, giteaURL, repoURL)
 

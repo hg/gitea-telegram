@@ -15,7 +15,7 @@ import (
 )
 
 func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
-	_, db := newTestStore(t, nil)
+	_, db := newTestDB(t)
 	// Hold the port throughout the test, so the failure cannot depend on
 	// another process winning a race to bind a recently released port.
 	listener, err := net.Listen("tcp", ":0")

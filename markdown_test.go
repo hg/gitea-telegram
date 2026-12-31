@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/store"
 	"unicode/utf8"
 )
 
@@ -37,8 +39,8 @@ type corpusCase struct {
 	CommentText *string `json:"comment_text"`
 }
 
-func (c corpusCase) toNotification() (*Notification, error) {
-	nt := &Notification{
+func (c corpusCase) toNotification() (*store.Notification, error) {
+	nt := &store.Notification{
 		RepoName:    c.RepoName,
 		IssueIndex:  c.IssueIndex,
 		IssueName:   c.IssueName,
@@ -58,15 +60,15 @@ func (c corpusCase) toNotification() (*Notification, error) {
 }
 
 var commentTypeByName = map[string]int32{
-	"Comment":       CommentTypeComment,
-	"Reopen":        CommentTypeReopen,
-	"Close":         CommentTypeClose,
-	"Assignees":     CommentTypeAssignees,
-	"Code":          CommentTypeCode,
-	"Review":        CommentTypeReview,
-	"ReviewRequest": CommentTypeReviewRequest,
-	"MergePull":     CommentTypeMergePull,
-	"DismissReview": CommentTypeDismissReview,
+	"Comment":       store.CommentTypeComment,
+	"Reopen":        store.CommentTypeReopen,
+	"Close":         store.CommentTypeClose,
+	"Assignees":     store.CommentTypeAssignees,
+	"Code":          store.CommentTypeCode,
+	"Review":        store.CommentTypeReview,
+	"ReviewRequest": store.CommentTypeReviewRequest,
+	"MergePull":     store.CommentTypeMergePull,
+	"DismissReview": store.CommentTypeDismissReview,
 }
 
 var reAnyTag = regexp.MustCompile(`<\/?([a-zA-Z][a-zA-Z0-9]*)(\s[^>]*)?>`)
@@ -259,7 +261,7 @@ func TestEmptyEntities(t *testing.T) {
 
 	// Nil author (LEFT JOIN with no comment) must not produce an
 	// empty <a> entity or a dangling "от" segment.
-	nt := &Notification{
+	nt := &store.Notification{
 		RepoName: "acme/widgets", IssueIndex: 42, IssueName: "Something broke",
 	}
 	msg := russian.formatNotification(nt, "https://example.com/")
@@ -337,8 +339,8 @@ func assertTruncatedMessage(t *testing.T, in string, limit int) string {
 }
 
 func TestTruncateFullNotification(t *testing.T) {
-	commentType := int32(CommentTypeComment)
-	nt := &Notification{
+	commentType := int32(store.CommentTypeComment)
+	nt := &store.Notification{
 		RepoName:    "acme/widgets",
 		IssueIndex:  42,
 		IssueName:   "Something broke",

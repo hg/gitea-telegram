@@ -250,7 +250,7 @@ read access to the Gitea tables, and write access to:
 Granting the bot user broader rights is simpler and, in practice, just as
 easy to reason about — it needs access to the most sensitive tables
 anyway. If you prefer least privilege, derive the exact list from the
-queries in `store.go`.
+queries in [`internal/store`](internal/store).
 
 ### 4. Create an OAuth application
 

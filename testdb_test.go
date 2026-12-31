@@ -185,7 +185,7 @@ func startTestPostgres() (*postgresFixture, error) {
 	return &postgresFixture{socketDir: dir, admin: admin}, nil
 }
 
-func newTestStore(t *testing.T, allowed []string) (*Store, *Config) {
+func newTestDB(t *testing.T) (*pgxpool.Pool, *Config) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL integration fixture")
@@ -208,40 +208,39 @@ func newTestStore(t *testing.T, allowed []string) (*Store, *Config) {
 		}
 	})
 	cfg := &Config{
-		DBHost:           pg.socketDir,
-		DBPort:           testPostgresPort,
-		DBName:           dbName,
-		DBUser:           "gitea",
-		AllowedUsernames: allowed,
+		DBHost: pg.socketDir,
+		DBPort: testPostgresPort,
+		DBName: dbName,
+		DBUser: "gitea",
 	}
-	s, err := NewStore(cfg)
+	pool, err := openDatabase(ctx, cfg)
 	if err != nil {
-		t.Fatalf("NewStore: %v", err)
+		t.Fatalf("open test database: %v", err)
 	}
-	t.Cleanup(s.Close)
-	if _, err := s.pool.Exec(ctx, giteaTestSchema); err != nil {
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, giteaTestSchema); err != nil {
 		t.Fatalf("apply Gitea fixture schema: %v", err)
 	}
-	if _, err := s.pool.Exec(ctx, telegramSchema); err != nil {
+	if _, err := pool.Exec(ctx, telegramSchema); err != nil {
 		t.Fatalf("apply schema.sql: %v", err)
 	}
-	return s, cfg
+	return pool, cfg
 }
 
-func dbExec(t *testing.T, store *Store, sql string, args ...any) {
+func dbExec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	t.Helper()
-	if _, err := store.pool.Exec(t.Context(), sql, args...); err != nil {
+	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
 		t.Fatalf("dbExec %q: %v", sql, err)
 	}
 }
 
 // seedBasic inserts a user/repo/issue tree used by many tests.
-func seedBasic(t *testing.T, store *Store) {
+func seedBasic(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	dbExec(t, store, `INSERT INTO public."user"(id, name, lower_name) VALUES
+	dbExec(t, pool, `INSERT INTO public."user"(id, name, lower_name) VALUES
 		(1, 'alice', 'alice'), (2, 'bob', 'bob'), (249, 'carol', 'carol')`)
-	dbExec(t, store, `INSERT INTO public.repository(id, owner_name, name) VALUES (10, 'acme', 'widgets')`)
-	dbExec(t, store, `INSERT INTO public.issue(id, repo_id, index, name, is_closed, is_pull) VALUES
+	dbExec(t, pool, `INSERT INTO public.repository(id, owner_name, name) VALUES (10, 'acme', 'widgets')`)
+	dbExec(t, pool, `INSERT INTO public.issue(id, repo_id, index, name, is_closed, is_pull) VALUES
 		(100, 10, 7, 'Something broke', false, false),
 		(101, 10, 8, 'A pull request', false, true)`)
 }

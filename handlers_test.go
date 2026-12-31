@@ -11,7 +11,7 @@ import (
 	tg "github.com/hg/gitea-telegram/internal/telegram"
 )
 
-func newHandlerApp(t *testing.T, giteaResponder func(recordedGiteaRequest) giteaReply) (*App, *fakeTelegram, *fakeGitea) {
+func newHandlerApp(t *testing.T, giteaResponder func(recordedGiteaRequest) giteaReply) (*testApp, *fakeTelegram, *fakeGitea) {
 	t.Helper()
 	app, telegram, gitea := newTestApp(t, nil, tgOK(), giteaResponder)
 	app.registerHandlers()
@@ -83,13 +83,13 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 		}
 		return giteaReply{Status: 404}
 	})
-	seedBasic(t, app.store)
+	seedBasic(t, app.pool)
 	// The fake Gitea response refers to comment 77 and its notification to Bob.
-	dbExec(t, app.store, `INSERT INTO public.comment(id, issue_id, poster_id, content) VALUES (77, 100, 1, 'hello')`)
-	dbExec(t, app.store, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
+	dbExec(t, app.pool, `INSERT INTO public.comment(id, issue_id, poster_id, content) VALUES (77, 100, 1, 'hello')`)
+	dbExec(t, app.pool, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
 		VALUES (1, 1, 10, 100, NULL, 1), (2, 2, 10, 100, 77, 1)`)
-	dbExec(t, app.store, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (10, $1, 1)`, fakeChatID)
-	dbExec(t, app.store, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token'), (2, 'bob-token')`)
+	dbExec(t, app.pool, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (10, $1, 1)`, fakeChatID)
+	dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token'), (2, 'bob-token')`)
 
 	update := textUpdate("  hello  ", 1)
 	update.Message.MessageID = 20
@@ -173,8 +173,8 @@ func TestStopwatchButtons(t *testing.T) {
 	app, telegram, gitea := newHandlerApp(t, func(recordedGiteaRequest) giteaReply {
 		return giteaReply{Status: 204}
 	})
-	seedBasic(t, app.store)
-	dbExec(t, app.store, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
+	seedBasic(t, app.pool)
+	dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
 
 	app.bot.HandleUpdate(t.Context(), cbUpdate("startIssue 1 100", fakeChatID))
 	started := methodCalls(telegram, "sendMessage")
@@ -214,9 +214,9 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 			app, telegram, gitea := newHandlerApp(t, func(recordedGiteaRequest) giteaReply {
 				return giteaReply{Status: tc.response}
 			})
-			seedBasic(t, app.store)
-			dbExec(t, app.store, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
-			dbExec(t, app.store, `INSERT INTO public.issue_watch(user_id, issue_id, is_watching, created_unix, updated_unix)
+			seedBasic(t, app.pool)
+			dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
+			dbExec(t, app.pool, `INSERT INTO public.issue_watch(user_id, issue_id, is_watching, created_unix, updated_unix)
 				VALUES (1, 100, TRUE, 1, 1), (2, 100, TRUE, 1, 1)`)
 
 			app.bot.HandleUpdate(t.Context(), cbUpdate("unsubIssue 1 100", fakeChatID))
@@ -229,7 +229,7 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 			for i, want := range []bool{tc.watching, true} {
 				userID := i + 1
 				var watching bool
-				err := app.store.pool.QueryRow(t.Context(), `SELECT is_watching FROM public.issue_watch WHERE user_id=$1 AND issue_id=100`, userID).Scan(&watching)
+				err := app.pool.QueryRow(t.Context(), `SELECT is_watching FROM public.issue_watch WHERE user_id=$1 AND issue_id=100`, userID).Scan(&watching)
 				if err != nil || watching != want {
 					t.Errorf("watch for user %d = %v, err=%v; want %v", userID, watching, err, want)
 				}
@@ -244,8 +244,8 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) {
 	const otherChat = 200
 	app, telegram, _ := newHandlerApp(t, nil)
-	seedBasic(t, app.store)
-	dbExec(t, app.store, `INSERT INTO telegram.subscription(user_id, chat_id)
+	seedBasic(t, app.pool)
+	dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id)
 		VALUES (1, $1), (2, $1), (1, $2)`, fakeChatID, otherChat)
 
 	app.bot.HandleUpdate(t.Context(), textUpdate("/settings", 1))
