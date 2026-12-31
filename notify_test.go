@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	tg "github.com/hg/gitea-telegram/internal/telegram"
+	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
 func seedNotification(t *testing.T, store *Store, comment string) {
@@ -46,10 +48,7 @@ func TestPollDeliversAndRecordsOnlyAllowlistedNotifications(t *testing.T) {
 	seedNotification(t, app.store, "**Comment** [missing.txt](attachments/"+missingUUID+") [file.txt](attachments/"+uuid+")")
 	dbExec(t, app.store, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
 	// Force off-hours so this test is independent of when the suite runs.
-	calendar := `{"items":[{"start":{"date":"2000-01-01"},"end":{"date":"2100-01-01"}}]}`
-	if err := app.holidays.UpdateOnce(t.Context(), "test-key", jsonHolidayClient(calendar, 200, nil)); err != nil {
-		t.Fatal(err)
-	}
+	app.timeOff = timeoff.NewSchedule(timeoff.Config{Location: time.UTC})
 
 	app.processNotifications(t.Context())
 	app.processNotifications(t.Context())

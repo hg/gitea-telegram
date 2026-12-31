@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
 // newTestApp wires an App to the throwaway Postgres database and to fake
@@ -37,11 +39,15 @@ func newHTTPTestApp(t *testing.T, cfg *Config,
 	cfg.GiteaURL = giteaSrv.URL + "/"
 	cfg.OAuthStartURL = cfg.GiteaURL + "telegram-notifications/start"
 	cfg.OAuthRedirectURL = cfg.GiteaURL + "telegram-notifications/login"
+	offHours, err := loadTimeOffConfig(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
 	app := &App{
-		cfg:      cfg,
-		bot:      bot,
-		gitea:    gitea,
-		holidays: NewHolidayStore(),
+		cfg:     cfg,
+		bot:     bot,
+		gitea:   gitea,
+		timeOff: timeoff.NewSchedule(offHours),
 	}
 	return app, fakeTG, fakeGitea
 }

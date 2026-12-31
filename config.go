@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
 // Config holds all runtime configuration. Env var names are fixed;
@@ -36,7 +38,7 @@ type Config struct {
 	GiteaToken     string // service token (attachment downloads)
 	GiteaAuthBasic string // base64 user:pass, mints per-user tokens
 
-	GoogleAPIKey string
+	TimeOff timeoff.Config
 
 	// AllowedUsernames is nil when empty + production (all users).
 	// Non-nil restricts notifications/subscriptions to that list.
@@ -120,6 +122,10 @@ func loadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	offHours, err := loadTimeOffConfig(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	cfg := &Config{
 		GiteaURL:                giteaURL,
 		TelegramToken:           os.Getenv("TELEGRAM_TOKEN"),
@@ -138,7 +144,7 @@ func loadConfig() (*Config, error) {
 		DBPass:                  os.Getenv("DB_PASS"),
 		GiteaToken:              os.Getenv("GITEA_TOKEN"),
 		GiteaAuthBasic:          os.Getenv("GITEA_AUTH_BASIC"),
-		GoogleAPIKey:            os.Getenv("GOOGLE_API_KEY"),
+		TimeOff:                 offHours,
 		AllowedUsernames:        allowed,
 	}
 	return cfg, nil

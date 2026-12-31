@@ -79,8 +79,12 @@ printf '%s:%s' username password | base64
 Создайте токен с любым именем, имеющий права на чтение `issue` во всех
 репозиториях. Запомните его.
 
-Если вы хотите иметь возможность автоматически отключать уведомления в выходные
-дни, создайте в своей гугловской учётке токен с правами на чтение Calendar API.
+Для учёта праздников создайте ключ Google Calendar API (`GOOGLE_API_KEY`).
+По умолчанию используется календарь Казахстана (`HOLIDAY_COUNTRY=kz`) и
+часовой пояс `HOLIDAY_TIMEZONE=Asia/Almaty`. Для другой страны укажите её код
+в Google Calendar (например, `usa` для США) или полный идентификатор календаря
+в `HOLIDAY_CALENDAR_ID`. Рабочие дни и часы задаются через
+`WORK_DAYS=mon,tue,wed,thu,fri`, `WORK_START=08:00` и `WORK_END=19:00`.
 
 Сгенерируйте любой случайный качественный пароль, необходимый для регистрации
 пользователей (пользователи его не увидят и не будут использовать, он известен
@@ -192,10 +196,11 @@ Run `go test -short ./...` to skip the PostgreSQL tests.
 - Commands: `/subscribe` (OAuth sign-up), `/unsubscribe`, `/settings`
   (toggle notifications during off hours), and `/help`.
 
-Delivery is silenced outside working hours — nights, weekends, and, if
-configured, Kazakh public holidays arrive without a sound (weekdays
-08:00–19:00, Asia/Almaty). Opt out per subscription with the
-"notify always" toggle in `/settings`.
+Outside working hours, subscriptions with off-hours notifications enabled
+receive messages without sound. Turning off that setting in `/settings`
+pauses delivery for that subscription during off hours. The default schedule
+is Monday–Friday, 08:00–19:00 in Asia/Almaty, with Kazakh holidays when a
+Google Calendar key is configured.
 
 ## Limitations
 
@@ -208,8 +213,6 @@ configured, Kazakh public holidays arrive without a sound (weekdays
 - Only Russian is bundled (`BOT_LANGUAGE=ru`, the default). User-facing
   strings live in `messages_ru.go`; translations can be added as new message
   catalogs.
-- The time-off rules are hardcoded (Asia/Almaty, weekdays 08:00–19:00,
-  Kazakh holidays) — see `timeoff.go` if you need different ones.
 
 ## Installation
 
@@ -281,12 +284,17 @@ repositories you care about:
 
    The result becomes `GITEA_AUTH_BASIC`.
 
-### 6. Optional: Google Calendar key
+### 6. Optional: off-hours schedule and holidays
 
-To also silence notifications on Kazakh public holidays, create a Google
-API key with read access to the Calendar API and set it as
-`GOOGLE_API_KEY`. Without it, nights and weekends are still silenced;
-holidays are not.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HOLIDAY_TIMEZONE` | `Asia/Almaty` | IANA timezone for work hours, weekdays, and holiday dates. |
+| `HOLIDAY_COUNTRY` | `kz` | Country code used by Google Calendar, e.g. `usa` for the United States or `uk` for the United Kingdom. |
+| `HOLIDAY_CALENDAR_ID` | Derived from `HOLIDAY_COUNTRY` | Full Google Calendar ID for a custom calendar of all-day events. Overrides the country. |
+| `WORK_DAYS` | `mon,tue,wed,thu,fri` | Comma-separated three-letter weekday names. |
+| `WORK_START` | `08:00` | First working minute, local time (`HH:MM`). |
+| `WORK_END` | `19:00` | First off-hours minute, later on the same day (`HH:MM`, or `24:00` for midnight). |
+| `GOOGLE_API_KEY` | Unset | Google API key with Calendar API access. Without it, only the configured work schedule is checked. |
 
 ### 7. Pick the OAuth state secret
 

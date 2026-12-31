@@ -18,14 +18,15 @@ import (
 
 	"github.com/hg/gitea-telegram/internal/gitea"
 	"github.com/hg/gitea-telegram/internal/telegram"
+	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
 type App struct {
-	cfg      *Config
-	store    *Store
-	bot      *telegram.Bot
-	gitea    *gitea.Client
-	holidays *HolidayStore
+	cfg     *Config
+	store   *Store
+	bot     *telegram.Bot
+	gitea   *gitea.Client
+	timeOff *timeoff.Schedule
 }
 
 func run() error {
@@ -47,11 +48,11 @@ func run() error {
 	}
 
 	app := &App{
-		cfg:      cfg,
-		store:    store,
-		bot:      telegram.NewBot(cfg.TelegramToken, nil, ""),
-		gitea:    gitea.NewClient(cfg.GiteaURL, cfg.GiteaToken),
-		holidays: NewHolidayStore(),
+		cfg:     cfg,
+		store:   store,
+		bot:     telegram.NewBot(cfg.TelegramToken, nil, ""),
+		gitea:   gitea.NewClient(cfg.GiteaURL, cfg.GiteaToken),
+		timeOff: timeoff.NewSchedule(cfg.TimeOff),
 	}
 	app.registerHandlers()
 
@@ -65,18 +66,7 @@ func run() error {
 		}
 	}()
 
-	// Holidays preload (first attempt inline).
-	holidayClient := &http.Client{Timeout: 30 * time.Second}
-	firstDelay := 2 * 7 * 24 * time.Hour
-	if cfg.GoogleAPIKey != "" {
-		loadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if err := app.holidays.UpdateOnce(loadCtx, cfg.GoogleAPIKey, holidayClient); err != nil {
-			slog.Error("could not update holidays", "error", err)
-			firstDelay = 3 * time.Hour
-		}
-		cancel()
-	}
-	go app.holidays.RunLoop(ctx, cfg.GoogleAPIKey, holidayClient, firstDelay)
+	app.timeOff.LoadAndRefresh(ctx)
 
 	// bot.Launch resolves only after long polling stops, so accepting
 	// it here would prevent the notification loop below from ever

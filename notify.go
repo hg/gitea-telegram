@@ -90,7 +90,7 @@ func (a *App) processNotifications(ctx context.Context) {
 		slog.Info("application stopped, not processing notifications")
 		return
 	}
-	silent := a.holidays.IsTimeOff(time.Now())
+	silent := a.timeOff.IsTimeOff(time.Now())
 	notifications, err := a.store.GetNotifications(ctx, silent)
 	if err != nil {
 		slog.Error("could not send notifications", "error", err)

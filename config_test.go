@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
 func isolatedConfigEnv(t *testing.T) string {
@@ -19,6 +21,8 @@ func isolatedConfigEnv(t *testing.T) string {
 		"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASS", "GITEA_TOKEN",
 		"GITEA_AUTH_BASIC", "GOOGLE_API_KEY", "ALLOWED_GITEA_USERNAMES", "NODE_ENV",
 		"BOT_LANGUAGE",
+		"HOLIDAY_COUNTRY", "HOLIDAY_TIMEZONE", "HOLIDAY_CALENDAR_ID",
+		"WORK_DAYS", "WORK_START", "WORK_END",
 	} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
@@ -62,6 +66,12 @@ func TestLoadConfigPrecedence(t *testing.T) {
 	if cfg.Messages != &russian {
 		t.Error("default message catalog is not Russian")
 	}
+	if cfg.TimeOff.Location.String() != "Asia/Almaty" ||
+		cfg.TimeOff.CalendarID != "ru.kz#holiday@group.v.calendar.google.com" ||
+		cfg.TimeOff.StartMinute != 8*60 || cfg.TimeOff.EndMinute != 19*60 ||
+		cfg.TimeOff.Workdays != [7]bool{false, true, true, true, true, true, false} {
+		t.Errorf("unexpected default schedule: %+v", cfg.TimeOff)
+	}
 }
 
 func TestLoadConfigMessageLanguage(t *testing.T) {
@@ -76,6 +86,54 @@ func TestLoadConfigMessageLanguage(t *testing.T) {
 	t.Setenv("BOT_LANGUAGE", "en")
 	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "BOT_LANGUAGE") {
 		t.Fatalf("error = %v, want unsupported language rejection", err)
+	}
+}
+
+func TestLoadConfigTimeOffOverrides(t *testing.T) {
+	isolatedConfigEnv(t)
+	t.Setenv("GITEA_URL", "https://gitea.test/")
+	t.Setenv("NODE_ENV", "production")
+	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
+	t.Setenv("HOLIDAY_COUNTRY", "USA")
+	t.Setenv("HOLIDAY_TIMEZONE", "America/New_York")
+	t.Setenv("WORK_DAYS", "sun, MON")
+	t.Setenv("WORK_START", "09:30")
+	t.Setenv("WORK_END", "24:00")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TimeOff.CalendarID != "en.usa#holiday@group.v.calendar.google.com" {
+		t.Errorf("calendar ID = %q", cfg.TimeOff.CalendarID)
+	}
+	schedule := timeoff.NewSchedule(cfg.TimeOff)
+	sundayOpening := time.Date(2027, 1, 3, 14, 30, 0, 0, time.UTC)
+	if !schedule.IsTimeOff(sundayOpening.Add(-time.Minute)) ||
+		schedule.IsTimeOff(sundayOpening) || !schedule.IsTimeOff(sundayOpening.AddDate(0, 0, 2)) {
+		t.Error("custom weekdays/hours were not applied in the configured timezone")
+	}
+	t.Setenv("HOLIDAY_CALENDAR_ID", "team@example.com")
+	cfg, err = loadConfig()
+	if err != nil || cfg.TimeOff.CalendarID != "team@example.com" {
+		t.Fatalf("custom calendar was not applied: cfg=%+v error=%v", cfg, err)
+	}
+}
+
+func TestTimeOffConfigRejectsInvalidSettings(t *testing.T) {
+	for key, value := range map[string]string{
+		"HOLIDAY_TIMEZONE": "Unknown/Zone",
+		"HOLIDAY_COUNTRY":  "../invalid",
+		"WORK_DAYS":        "mon,tuesday",
+		"WORK_START":       "24:00",
+		"WORK_END":         "07:00",
+	} {
+		t.Run(key, func(t *testing.T) {
+			values := map[string]string{key: value}
+			if _, err := loadTimeOffConfig(func(key string) string { return values[key] }); err == nil ||
+				!strings.Contains(err.Error(), key) {
+				t.Fatalf("error = %v, want rejection of %s", err, key)
+			}
+		})
 	}
 }
 
