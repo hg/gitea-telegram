@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
-func (a *App) deleteComment(c *telegram.Context) error {
+func (a *Bot) deleteComment(c *telegram.Context) error {
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -32,7 +32,7 @@ func (a *App) deleteComment(c *telegram.Context) error {
 	return err
 }
 
-func (a *App) editComment(c *telegram.Context) error {
+func (a *Bot) editComment(c *telegram.Context) error {
 	edited := c.Update.EditedMessage
 	editedMsgID := edited.MessageID
 	if editedMsgID == 0 {
@@ -68,7 +68,7 @@ func (a *App) editComment(c *telegram.Context) error {
 	return err
 }
 
-func (a *App) postComment(c *telegram.Context) error {
+func (a *Bot) postComment(c *telegram.Context) error {
 	var origMsgID int64
 	if c.Message.ReplyToMessage != nil {
 		origMsgID = c.Message.ReplyToMessage.MessageID

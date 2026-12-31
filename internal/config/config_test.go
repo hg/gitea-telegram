@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"os"
@@ -45,12 +45,12 @@ func TestLoadConfigPrecedence(t *testing.T) {
 	}
 	t.Setenv("DB_PORT", "25432")
 
-	cfg, err := loadConfig()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DBHost != "local-db" || cfg.DBPort != 25432 || cfg.NotificationCheckPeriod != 2500*time.Millisecond {
-		t.Errorf("host=%q port=%d poll period=%v", cfg.DBHost, cfg.DBPort, cfg.NotificationCheckPeriod)
+	if cfg.Database.Host != "local-db" || cfg.Database.Port != 25432 || cfg.NotificationCheckPeriod != 2500*time.Millisecond {
+		t.Errorf("host=%q port=%d poll period=%v", cfg.Database.Host, cfg.Database.Port, cfg.NotificationCheckPeriod)
 	}
 	if cfg.GiteaURL != "https://gitea.test/sub/" ||
 		cfg.OAuthStartURL != "https://gitea.test/sub/telegram-notifications/start" ||
@@ -80,7 +80,7 @@ func TestLoadConfigMessageLanguage(t *testing.T) {
 	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
 	t.Setenv("BOT_LANGUAGE", "ru")
-	cfg, err := loadConfig()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestLoadConfigMessageLanguage(t *testing.T) {
 		t.Errorf("Russian help description = %q", got)
 	}
 	t.Setenv("BOT_LANGUAGE", "en")
-	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "BOT_LANGUAGE") {
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BOT_LANGUAGE") {
 		t.Fatalf("error = %v, want unsupported language rejection", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestLoadConfigTimeOffOverrides(t *testing.T) {
 	t.Setenv("WORK_DAYS", "sun, MON")
 	t.Setenv("WORK_START", "09:30")
 	t.Setenv("WORK_END", "24:00")
-	cfg, err := loadConfig()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestLoadConfigTimeOffOverrides(t *testing.T) {
 		t.Error("custom weekdays/hours were not applied in the configured timezone")
 	}
 	t.Setenv("HOLIDAY_CALENDAR_ID", "team@example.com")
-	cfg, err = loadConfig()
+	cfg, err = Load()
 	if err != nil || cfg.TimeOff.CalendarID != "team@example.com" {
 		t.Fatalf("custom calendar was not applied: cfg=%+v error=%v", cfg, err)
 	}
@@ -159,7 +159,7 @@ func TestLoadConfigRequiresAllowlistOutsideProduction(t *testing.T) {
 			t.Setenv("OAUTH_STATE_SECRET", "test-secret")
 			t.Setenv("NODE_ENV", tc.env)
 			t.Setenv("ALLOWED_GITEA_USERNAMES", tc.allow)
-			cfg, err := loadConfig()
+			cfg, err := Load()
 			if tc.rejected {
 				if err == nil || !strings.Contains(err.Error(), "ALLOWED_GITEA_USERNAMES") {
 					t.Fatalf("error = %v, want allowlist rejection", err)
@@ -181,7 +181,7 @@ func TestLoadConfigRejectsMissingOAuthStateSecret(t *testing.T) {
 	t.Setenv("GITEA_URL", "https://gitea.test/")
 	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "   ")
-	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "OAUTH_STATE_SECRET") {
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OAUTH_STATE_SECRET") {
 		t.Fatalf("error = %v, want missing OAuth state secret rejection", err)
 	}
 }

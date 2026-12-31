@@ -1,5 +1,7 @@
 package main
 
+//go:generate env UPDATE_CORPUS=1 go test -run TestGenerateCorpus -count=1 ./internal/notification
+
 // Gitea/Forgejo -> Telegram notification bot.
 //
 // Startup order: auth server -> holidays preload -> bot launch
@@ -16,23 +18,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hg/gitea-telegram/internal/auth"
+	"github.com/hg/gitea-telegram/internal/bot"
+	"github.com/hg/gitea-telegram/internal/config"
 	"github.com/hg/gitea-telegram/internal/gitea"
 	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegram"
 	"github.com/hg/gitea-telegram/internal/timeoff"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type App struct {
-	cfg     *Config
-	store   *store.Store
-	bot     *telegram.Bot
-	gitea   *gitea.Client
-	timeOff *timeoff.Schedule
-}
-
 func run() error {
-	cfg, err := loadConfig()
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -40,7 +36,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := openDatabase(ctx, cfg)
+	pool, err := store.Open(ctx, cfg.Database)
 	if err != nil {
 		return err
 	}
@@ -49,16 +45,29 @@ func run() error {
 		return fmt.Errorf("could not connect to database: %w", err)
 	}
 
-	app := &App{
-		cfg:     cfg,
-		store:   store.New(pool, cfg.AllowedUsernames),
-		bot:     telegram.NewBot(cfg.TelegramToken, nil, ""),
-		gitea:   gitea.NewClient(cfg.GiteaURL, cfg.GiteaToken),
-		timeOff: timeoff.NewSchedule(cfg.TimeOff),
-	}
-	app.registerHandlers()
+	database := store.New(pool, cfg.AllowedUsernames)
+	telegramBot := telegram.NewBot(cfg.TelegramToken, nil, "")
+	giteaClient := gitea.NewClient(cfg.GiteaURL, cfg.GiteaToken)
+	schedule := timeoff.NewSchedule(cfg.TimeOff)
+	app := bot.New(bot.Config{
+		GiteaURL:                cfg.GiteaURL,
+		GiteaAuthBasic:          cfg.GiteaAuthBasic,
+		AllowedUsernames:        cfg.AllowedUsernames,
+		OAuthStartURL:           cfg.OAuthStartURL,
+		NotificationCheckPeriod: cfg.NotificationCheckPeriod,
+		Messages:                cfg.Messages,
+	}, database, telegramBot, giteaClient, schedule)
 
-	authServer := app.newAuthServer()
+	authServer := &http.Server{
+		Addr: fmt.Sprintf(":%d", cfg.WebServerPort),
+		Handler: auth.NewHandler(auth.Config{
+			GiteaURL:     cfg.GiteaURL,
+			ClientID:     cfg.OAuthClientID,
+			ClientSecret: cfg.OAuthClientSecret,
+			StateSecret:  cfg.OAuthStateSecret,
+			RedirectURL:  cfg.OAuthRedirectURL,
+		}, cfg.Messages, giteaClient, app.SubscribeUser),
+	}
 	authErr := make(chan error, 1)
 	go func() {
 		if err := authServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -68,7 +77,7 @@ func run() error {
 		}
 	}()
 
-	app.timeOff.LoadAndRefresh(ctx)
+	schedule.LoadAndRefresh(ctx)
 
 	// bot.Launch resolves only after long polling stops, so accepting
 	// it here would prevent the notification loop below from ever
@@ -76,7 +85,7 @@ func run() error {
 	// (e.g. an invalid token or a polling conflict).
 	launchErr := make(chan error, 1)
 	go func() {
-		if err := app.bot.Launch(ctx); err != nil {
+		if err := telegramBot.Launch(ctx); err != nil {
 			slog.Error("could not launch telegram bot", "error", err)
 			launchErr <- err
 			stop()
@@ -85,11 +94,11 @@ func run() error {
 		launchErr <- nil
 	}()
 
-	if err := app.bot.SetMyCommands(ctx, app.commands()); err != nil {
+	if err := telegramBot.SetMyCommands(ctx, app.Commands()); err != nil {
 		slog.Error("could not set bot commands", "error", err)
 	}
 
-	go app.notifyLoop(ctx)
+	go app.PollNotifications(ctx)
 
 	slog.Info("application started")
 
@@ -127,20 +136,6 @@ func run() error {
 	}
 	slog.Info("stopping pg pool")
 	return fatalErr
-}
-
-func openDatabase(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
-	poolCfg, err := pgxpool.ParseConfig("")
-	if err != nil {
-		return nil, err
-	}
-	poolCfg.ConnConfig.Host = cfg.DBHost
-	poolCfg.ConnConfig.Port = uint16(cfg.DBPort)
-	poolCfg.ConnConfig.User = cfg.DBUser
-	poolCfg.ConnConfig.Password = cfg.DBPass
-	poolCfg.ConnConfig.Database = cfg.DBName
-	poolCfg.MaxConns = 10
-	return pgxpool.NewWithConfig(ctx, poolCfg)
 }
 
 func main() {

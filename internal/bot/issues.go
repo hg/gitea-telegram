@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"log/slog"
@@ -6,15 +6,15 @@ import (
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
-func (a *App) stopIssue(c *telegram.Context) error {
+func (a *Bot) stopIssue(c *telegram.Context) error {
 	return a.changeStopwatch(c, false)
 }
 
-func (a *App) startIssue(c *telegram.Context) error {
+func (a *Bot) startIssue(c *telegram.Context) error {
 	return a.changeStopwatch(c, true)
 }
 
-func (a *App) changeStopwatch(c *telegram.Context, start bool) error {
+func (a *Bot) changeStopwatch(c *telegram.Context, start bool) error {
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func (a *App) changeStopwatch(c *telegram.Context, start bool) error {
 	return err
 }
 
-func (a *App) unsubscribeIssue(c *telegram.Context) error {
+func (a *Bot) unsubscribeIssue(c *telegram.Context) error {
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}

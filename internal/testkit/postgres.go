@@ -1,8 +1,7 @@
-package main
+package testkit
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,11 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-//go:embed schema.sql
-var telegramSchema string
 
 // Minimal fixture for the upstream Gitea tables the bot queries.
 const giteaTestSchema = `
@@ -76,7 +73,7 @@ var (
 	testDatabaseID atomic.Uint64
 )
 
-func TestMain(m *testing.M) {
+func RunPostgresTests(m *testing.M) {
 	// pgx reads libpq settings, including alternate hosts, from the
 	// environment. The only database endpoint in these tests is our socket.
 	for _, entry := range os.Environ() {
@@ -185,7 +182,7 @@ func startTestPostgres() (*postgresFixture, error) {
 	return &postgresFixture{socketDir: dir, admin: admin}, nil
 }
 
-func newTestDB(t *testing.T) (*pgxpool.Pool, *Config) {
+func NewDB(t *testing.T, schemaPath string) (*pgxpool.Pool, store.DBConfig) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL integration fixture")
@@ -207,13 +204,8 @@ func newTestDB(t *testing.T) (*pgxpool.Pool, *Config) {
 			t.Errorf("drop test database: %v", err)
 		}
 	})
-	cfg := &Config{
-		DBHost: pg.socketDir,
-		DBPort: testPostgresPort,
-		DBName: dbName,
-		DBUser: "gitea",
-	}
-	pool, err := openDatabase(ctx, cfg)
+	cfg := store.DBConfig{Host: pg.socketDir, Port: testPostgresPort, Name: dbName, User: "gitea"}
+	pool, err := store.Open(ctx, cfg)
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
@@ -221,26 +213,30 @@ func newTestDB(t *testing.T) (*pgxpool.Pool, *Config) {
 	if _, err := pool.Exec(ctx, giteaTestSchema); err != nil {
 		t.Fatalf("apply Gitea fixture schema: %v", err)
 	}
-	if _, err := pool.Exec(ctx, telegramSchema); err != nil {
+	telegramSchema, err := os.ReadFile(schemaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(telegramSchema)); err != nil {
 		t.Fatalf("apply schema.sql: %v", err)
 	}
 	return pool, cfg
 }
 
-func dbExec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+func Exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	t.Helper()
 	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-		t.Fatalf("dbExec %q: %v", sql, err)
+		t.Fatalf("Exec %q: %v", sql, err)
 	}
 }
 
-// seedBasic inserts a user/repo/issue tree used by many tests.
-func seedBasic(t *testing.T, pool *pgxpool.Pool) {
+// SeedBasic inserts a user/repo/issue tree used by many tests.
+func SeedBasic(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	dbExec(t, pool, `INSERT INTO public."user"(id, name, lower_name) VALUES
+	Exec(t, pool, `INSERT INTO public."user"(id, name, lower_name) VALUES
 		(1, 'alice', 'alice'), (2, 'bob', 'bob'), (249, 'carol', 'carol')`)
-	dbExec(t, pool, `INSERT INTO public.repository(id, owner_name, name) VALUES (10, 'acme', 'widgets')`)
-	dbExec(t, pool, `INSERT INTO public.issue(id, repo_id, index, name, is_closed, is_pull) VALUES
+	Exec(t, pool, `INSERT INTO public.repository(id, owner_name, name) VALUES (10, 'acme', 'widgets')`)
+	Exec(t, pool, `INSERT INTO public.issue(id, repo_id, index, name, is_closed, is_pull) VALUES
 		(100, 10, 7, 'Something broke', false, false),
 		(101, 10, 8, 'A pull request', false, true)`)
 }

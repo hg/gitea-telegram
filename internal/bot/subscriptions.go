@@ -1,8 +1,9 @@
-package main
+package bot
 
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hg/gitea-telegram/internal/telegram"
@@ -10,14 +11,14 @@ import (
 
 const settingNotifyAlways = "notify_always"
 
-func (a *App) subscribeUser(ctx context.Context, authToken string, chatID int64) error {
+func (a *Bot) SubscribeUser(ctx context.Context, authToken string, chatID int64) error {
 	user, err := a.gitea.GetUser(ctx, authToken)
 	if err != nil {
 		return err
 	}
 	username := user.UsernameOrLogin()
 	if username == "" ||
-		(a.cfg.AllowedUsernames != nil && !allowedContains(a.cfg.AllowedUsernames, strings.ToLower(username))) {
+		(a.cfg.AllowedUsernames != nil && !slices.Contains(a.cfg.AllowedUsernames, strings.ToLower(username))) {
 		_, err := a.bot.SendMessage(ctx, chatID, a.cfg.Messages.UserNotFound, nil)
 		return err
 	}
@@ -52,7 +53,7 @@ func (a *App) subscribeUser(ctx context.Context, authToken string, chatID int64)
 	return err
 }
 
-func (a *App) listUnsubscribeUsers(c *telegram.Context) error {
+func (a *Bot) listUnsubscribeUsers(c *telegram.Context) error {
 	users, err := a.store.FindSubscriptions(c.Ctx, c.Chat.ID)
 	if err != nil {
 		return err
@@ -69,7 +70,7 @@ func (a *App) listUnsubscribeUsers(c *telegram.Context) error {
 	return err
 }
 
-func (a *App) unsubscribeUser(c *telegram.Context) error {
+func (a *Bot) unsubscribeUser(c *telegram.Context) error {
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -89,7 +90,7 @@ func (a *App) unsubscribeUser(c *telegram.Context) error {
 	return err
 }
 
-func (a *App) startSubscription(c *telegram.Context) error {
+func (a *Bot) startSubscription(c *telegram.Context) error {
 	startURL := fmt.Sprintf("%s/%d", a.cfg.OAuthStartURL, c.Chat.ID)
 	_, err := c.Reply(a.cfg.Messages.LoginOAuth(startURL), &telegram.SendMessageExtra{
 		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
@@ -98,7 +99,7 @@ func (a *App) startSubscription(c *telegram.Context) error {
 	return err
 }
 
-func (a *App) toggleSetting(c *telegram.Context) error {
+func (a *Bot) toggleSetting(c *telegram.Context) error {
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -133,7 +134,7 @@ func (a *App) toggleSetting(c *telegram.Context) error {
 	}
 }
 
-func (a *App) settingsForUser(c *telegram.Context) error {
+func (a *Bot) settingsForUser(c *telegram.Context) error {
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -144,7 +145,7 @@ func (a *App) settingsForUser(c *telegram.Context) error {
 	return a.subscriptionSettings(c, userID)
 }
 
-func (a *App) settings(c *telegram.Context) error {
+func (a *Bot) settings(c *telegram.Context) error {
 	subs, err := a.store.FindSubscriptions(c.Ctx, c.Chat.ID)
 	if err != nil {
 		return err
@@ -164,7 +165,7 @@ func (a *App) settings(c *telegram.Context) error {
 	return err
 }
 
-func (a *App) subscriptionSettings(c *telegram.Context, userID int64) error {
+func (a *Bot) subscriptionSettings(c *telegram.Context, userID int64) error {
 	user, found, err := a.store.GetUser(c.Ctx, userID)
 	if err != nil {
 		return err

@@ -1,4 +1,4 @@
-package main
+package auth
 
 import (
 	"crypto/hmac"
@@ -21,6 +21,7 @@ func manualState(chatID, ts int64, secret string) string {
 }
 
 func TestStateRoundTripAndInterop(t *testing.T) {
+	const fakeChatID = 100000000
 	secret := "test-secret"
 	now := time.Unix(1_700_000_000, 500_000_000)
 

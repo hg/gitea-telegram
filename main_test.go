@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/hg/gitea-telegram/internal/testkit"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +15,10 @@ import (
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
+func TestMain(m *testing.M) { testkit.RunPostgresTests(m) }
+
 func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
-	_, db := newTestDB(t)
+	_, db := testkit.NewDB(t, "schema.sql")
 	// Hold the port throughout the test, so the failure cannot depend on
 	// another process winning a race to bind a recently released port.
 	listener, err := net.Listen("tcp", ":0")
@@ -24,33 +27,43 @@ func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
 	}
 	defer listener.Close()
 
-	isolatedConfigEnv(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("BOT_LANGUAGE", "ru")
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("HOLIDAY_COUNTRY", "kz")
+	t.Setenv("HOLIDAY_CALENDAR_ID", "")
+	t.Setenv("HOLIDAY_TIMEZONE", "Asia/Almaty")
+	t.Setenv("WORK_DAYS", "mon,tue,wed,thu,fri")
+	t.Setenv("WORK_START", "08:00")
+	t.Setenv("WORK_END", "19:00")
+	t.Setenv("DB_PASS", "")
+	t.Setenv("NOTIFICATION_CHECK_PERIOD", "5000")
 	t.Setenv("GITEA_URL", "https://gitea.test/")
 	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
 	t.Setenv("TELEGRAM_TOKEN", "TESTTOKEN")
 	t.Setenv("ALLOWED_GITEA_USERNAMES", "alice")
-	t.Setenv("DB_HOST", db.DBHost)
-	t.Setenv("DB_PORT", strconv.Itoa(db.DBPort))
-	t.Setenv("DB_NAME", db.DBName)
-	t.Setenv("DB_USER", db.DBUser)
+	t.Setenv("DB_HOST", db.Host)
+	t.Setenv("DB_PORT", strconv.Itoa(db.Port))
+	t.Setenv("DB_NAME", db.Name)
+	t.Setenv("DB_USER", db.User)
 	t.Setenv("WEB_SERVER_PORT", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
 
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
-	telegram := &fakeTelegram{responder: func(call recordedCall) apiReply {
+	telegram := testkit.NewTelegram(func(call testkit.TelegramCall) testkit.TelegramReply {
 		switch call.Method {
 		case "getMe":
-			return apiReply{Result: map[string]any{"id": 1, "username": "test_bot"}}
+			return testkit.TelegramReply{Result: map[string]any{"id": 1, "username": "test_bot"}}
 		case "setMyCommands", "deleteWebhook":
-			return apiReply{Result: true}
+			return testkit.TelegramReply{Result: true}
 		case "getUpdates":
-			return apiReply{Result: []telegram.Update{}}
+			return testkit.TelegramReply{Result: []telegram.Update{}}
 		default:
 			t.Errorf("unexpected Telegram request: %s", call.URL)
-			return apiReply{Code: 400}
+			return testkit.TelegramReply{Code: 400}
 		}
-	}}
-	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	})
+	http.DefaultTransport = testkit.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		defer req.Body.Close()
 		if req.URL.Host != "api.telegram.org" || !strings.HasPrefix(req.URL.Path, "/botTESTTOKEN/") {
 			return nil, errors.New("unexpected HTTP endpoint")
@@ -69,7 +82,7 @@ func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
 			return result.Result(), nil
 		}
 		result := httptest.NewRecorder()
-		telegram.handler(result, req)
+		telegram.ServeHTTP(result, req)
 		return result.Result(), nil
 	})
 

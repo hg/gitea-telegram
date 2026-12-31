@@ -1,7 +1,8 @@
-package main
+package bot
 
 import (
 	"encoding/json"
+	"github.com/hg/gitea-telegram/internal/testkit"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,13 +17,13 @@ import (
 
 func seedNotification(t *testing.T, pool *pgxpool.Pool, comment string) {
 	t.Helper()
-	seedBasic(t, pool)
-	dbExec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content)
+	testkit.SeedBasic(t, pool)
+	testkit.Exec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content)
 		VALUES (500, 100, 2, $1)`, comment)
-	dbExec(t, pool, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
+	testkit.Exec(t, pool, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
 		VALUES (1, 1, 10, 100, 500, EXTRACT(EPOCH FROM NOW())),
 		       (2, 2, 10, 100, 500, EXTRACT(EPOCH FROM NOW()))`)
-	dbExec(t, pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 100), (2, 200)`)
+	testkit.Exec(t, pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 100), (2, 200)`)
 }
 
 func assertNotificationStatus(t *testing.T, pool *pgxpool.Pool, id int64, want int) {
@@ -42,21 +43,21 @@ func TestPollDeliversAndRecordsOnlyAllowlistedNotifications(t *testing.T) {
 	const missingUUID = "22222222-2222-2222-2222-222222222222"
 	const attachmentPath = "/acme/widgets/attachments/" + uuid
 	const missingPath = "/acme/widgets/attachments/" + missingUUID
-	app, telegram, gitea := newTestApp(t, []string{"alice"}, tgOK(), func(req recordedGiteaRequest) giteaReply {
+	app, telegram, gitea := newTestApp(t, []string{"alice"}, testkit.TelegramOK(), func(req testkit.GiteaRequest) testkit.GiteaReply {
 		if req.Method == http.MethodGet && req.Path == attachmentPath {
-			return giteaReply{ContentType: "text/plain", Body: "attachment bytes"}
+			return testkit.GiteaReply{ContentType: "text/plain", Body: "attachment bytes"}
 		}
-		return giteaReply{Status: http.StatusNotFound}
+		return testkit.GiteaReply{Status: http.StatusNotFound}
 	})
 	seedNotification(t, app.pool, "**Comment** [missing.txt](attachments/"+missingUUID+") [file.txt](attachments/"+uuid+")")
-	dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
 	// Force off-hours so this test is independent of when the suite runs.
 	app.timeOff = timeoff.NewSchedule(timeoff.Config{Location: time.UTC})
 
 	app.processNotifications(t.Context())
 	app.processNotifications(t.Context())
 
-	calls := telegram.snapshot()
+	calls := telegram.Calls()
 	if len(calls) != 2 || calls[0].Method != "sendMessage" || calls[1].Method != "sendDocument" {
 		t.Fatalf("want one message and its attachment, got %+v", calls)
 	}
@@ -82,7 +83,7 @@ func TestPollDeliversAndRecordsOnlyAllowlistedNotifications(t *testing.T) {
 	if uploads.Fields["chat_id"] != "100" || uploads.Fields["disable_notification"] != "true" || reply.MessageID != 50 {
 		t.Errorf("attachment fields = %v", uploads.Fields)
 	}
-	downloads := gitea.snapshot()
+	downloads := gitea.Calls()
 	requested := make(map[string]int)
 	for _, download := range downloads {
 		if download.Auth != "token svc-token" {
@@ -116,18 +117,18 @@ func TestPollDeliveryFailures(t *testing.T) {
 		{"remove blocked chat without consuming the notification", 403, false, 0, store.NotificationUnread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app, telegram, _ := newTestApp(t, []string{"alice"}, func(call recordedCall) apiReply {
+			app, telegram, _ := newTestApp(t, []string{"alice"}, func(call testkit.TelegramCall) testkit.TelegramReply {
 				if call.Method == "sendMessage" && call.Params["chat_id"] == float64(100) {
-					return apiReply{Code: tc.failedChatCode, Desc: "delivery failed"}
+					return testkit.TelegramReply{Code: tc.failedChatCode, Desc: "delivery failed"}
 				}
-				return tgOK()(call)
+				return testkit.TelegramOK()(call)
 			}, nil)
 			seedNotification(t, app.pool, "test comment")
 			if tc.addSuccessfulChat {
-				dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 101)`)
+				testkit.Exec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 101)`)
 			}
 			if tc.failedChatCode == 403 {
-				dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (2, 100)`)
+				testkit.Exec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (2, 100)`)
 			}
 
 			app.processNotifications(t.Context())
@@ -163,10 +164,10 @@ func TestPollDeliveryFailures(t *testing.T) {
 }
 
 func TestPollDoesNotResendWhenSavingDeliveredMessageFails(t *testing.T) {
-	app, telegram, _ := newTestApp(t, []string{"alice"}, tgOK(), nil)
+	app, telegram, _ := newTestApp(t, []string{"alice"}, testkit.TelegramOK(), nil)
 	seedNotification(t, app.pool, "test comment")
 	// The Telegram response's ID already belongs to a different notification.
-	dbExec(t, app.pool, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (50, 200, 2)`)
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (50, 200, 2)`)
 
 	app.processNotifications(t.Context())
 	app.processNotifications(t.Context())
@@ -194,20 +195,20 @@ func TestPollAttachmentFailureDoesNotRetryDeliveredText(t *testing.T) {
 		{"blocked bot removes subscription", 403, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app, telegram, _ := newTestApp(t, []string{"alice"}, func(call recordedCall) apiReply {
+			app, telegram, _ := newTestApp(t, []string{"alice"}, func(call testkit.TelegramCall) testkit.TelegramReply {
 				if call.Method == "sendDocument" {
-					return apiReply{Code: tc.code, Desc: "upload failed"}
+					return testkit.TelegramReply{Code: tc.code, Desc: "upload failed"}
 				}
-				return tgOK()(call)
-			}, func(recordedGiteaRequest) giteaReply {
-				return giteaReply{ContentType: "text/plain", Body: "data"}
+				return testkit.TelegramOK()(call)
+			}, func(testkit.GiteaRequest) testkit.GiteaReply {
+				return testkit.GiteaReply{ContentType: "text/plain", Body: "data"}
 			})
 			seedNotification(t, app.pool, "[file.txt](attachments/22222222-2222-2222-2222-222222222222)")
 
 			app.processNotifications(t.Context())
 			app.processNotifications(t.Context())
 
-			calls := telegram.snapshot()
+			calls := telegram.Calls()
 			if len(calls) != 2 || calls[0].Method != "sendMessage" || calls[1].Method != "sendDocument" {
 				t.Errorf("want a successful text send and one failed upload, got %+v", calls)
 			}
@@ -216,27 +217,5 @@ func TestPollAttachmentFailureDoesNotRetryDeliveredText(t *testing.T) {
 				t.Errorf("subscriptions after upload failure = %+v, err=%v; want %d", subs, err, tc.wantSubs)
 			}
 		})
-	}
-}
-
-func TestSendAttachmentsGroupsPhotosAndSendsSVGAsDocument(t *testing.T) {
-	bot, telegram := makeBot(t, tgOK())
-	attachments := []DownloadedAttachment{
-		{AttachmentRef: AttachmentRef{Filename: "first.png", Image: true}, ContentType: "application/octet-stream"},
-		{AttachmentRef: AttachmentRef{Filename: "second"}, ContentType: "IMAGE/JPEG; charset=binary"},
-		{AttachmentRef: AttachmentRef{Filename: "diagram.svg"}, ContentType: "image/svg+xml"},
-	}
-	if err := sendAttachments(t.Context(), bot, 100, 50, attachments, false); err != nil {
-		t.Fatal(err)
-	}
-	calls := telegram.snapshot()
-	if len(calls) != 2 || calls[0].Method != "sendMediaGroup" || calls[1].Method != "sendDocument" {
-		t.Fatalf("want album and document, got %+v", calls)
-	}
-	if files := calls[0].Files; files["file0"].Filename != "first.png" || files["file1"].Filename != "second" {
-		t.Errorf("album files = %+v", files)
-	}
-	if file := calls[1].Files["document"]; file.Filename != "diagram.svg" {
-		t.Errorf("document = %+v", file)
 	}
 }

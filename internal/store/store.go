@@ -13,6 +13,28 @@ type Store struct {
 	notificationQuery string
 }
 
+type DBConfig struct {
+	Host     string
+	Port     int
+	Name     string
+	User     string
+	Password string
+}
+
+func Open(ctx context.Context, cfg DBConfig) (*pgxpool.Pool, error) {
+	poolCfg, err := pgxpool.ParseConfig("")
+	if err != nil {
+		return nil, err
+	}
+	poolCfg.ConnConfig.Host = cfg.Host
+	poolCfg.ConnConfig.Port = uint16(cfg.Port)
+	poolCfg.ConnConfig.User = cfg.User
+	poolCfg.ConnConfig.Password = cfg.Password
+	poolCfg.ConnConfig.Database = cfg.Name
+	poolCfg.MaxConns = 10
+	return pgxpool.NewWithConfig(ctx, poolCfg)
+}
+
 // New uses the caller's pool and selects the notification query for its allowlist.
 func New(pool *pgxpool.Pool, allowed []string) *Store {
 	return &Store{

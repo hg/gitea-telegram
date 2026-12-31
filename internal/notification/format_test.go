@@ -1,9 +1,10 @@
-package main
+package notification
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/hg/gitea-telegram/internal/localization"
 	"html"
 	"os"
 	"regexp"
@@ -46,7 +47,7 @@ func (c corpusCase) toNotification() (*store.Notification, error) {
 		RepoName:    c.RepoName,
 		IssueIndex:  c.IssueIndex,
 		IssueName:   c.IssueName,
-		AuthorName:  strPtr(c.AuthorName),
+		AuthorName:  new(c.AuthorName),
 		IsPull:      c.IsPull,
 		IssueClosed: c.IssueClosed,
 		CommentText: c.CommentText,
@@ -112,7 +113,7 @@ func assertValidTelegramHTML(t *testing.T, s string) {
 
 func readCorpusCases(t *testing.T) []corpusCase {
 	t.Helper()
-	raw, err := os.ReadFile("corpus/cases.json")
+	raw, err := os.ReadFile("../../corpus/cases.json")
 	if err != nil {
 		t.Fatalf("read corpus cases: %v", err)
 	}
@@ -147,7 +148,7 @@ func renderCorpusCase(t *testing.T, c corpusCase) corpusOutput {
 	if err != nil {
 		t.Fatalf("case %s: %v", c.Name, err)
 	}
-	msg := formatNotification(defaultMessages(t), nt, "https://example.com/")
+	msg := Format(defaultMessages(t), nt, "https://example.com/")
 	out := corpusOutput{Text: msg.Text, Attachments: make([]corpusAttachment, 0, len(msg.Attachments))}
 	for _, a := range msg.Attachments {
 		out.Attachments = append(out.Attachments, corpusAttachment{URL: a.URL, Filename: a.Filename, Image: a.Image})
@@ -170,13 +171,22 @@ func TestGenerateCorpus(t *testing.T) {
 	if err := enc.Encode(entries); err != nil {
 		t.Fatalf("encode corpus: %v", err)
 	}
-	if err := os.WriteFile("corpus/expected.json", buf.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile("../../corpus/expected.json", buf.Bytes(), 0o644); err != nil {
 		t.Fatalf("write corpus: %v", err)
 	}
 }
 
+func defaultMessages(t *testing.T) *localization.Catalog {
+	t.Helper()
+	messages, err := localization.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return messages
+}
+
 func TestNotificationFormattingCorpus(t *testing.T) {
-	raw, err := os.ReadFile("corpus/expected.json")
+	raw, err := os.ReadFile("../../corpus/expected.json")
 	if err != nil {
 		t.Fatalf("read corpus: %v", err)
 	}
@@ -266,7 +276,7 @@ func TestEmptyEntities(t *testing.T) {
 	nt := &store.Notification{
 		RepoName: "acme/widgets", IssueIndex: 42, IssueName: "Something broke",
 	}
-	msg := formatNotification(defaultMessages(t), nt, "https://example.com/")
+	msg := Format(defaultMessages(t), nt, "https://example.com/")
 	if strings.Contains(msg.Text, `<a href="https://example.com/"></a>`) {
 		t.Errorf("empty author link in %q", msg.Text)
 	}
@@ -355,7 +365,7 @@ func TestTruncateFullNotification(t *testing.T) {
 		RepoName:    "acme/widgets",
 		IssueIndex:  42,
 		IssueName:   "Something broke",
-		AuthorName:  strPtr("alice"),
+		AuthorName:  new("alice"),
 		CommentType: &commentType,
 	}
 	const body = "Длинный комментарий с текстом."
@@ -367,7 +377,7 @@ func TestTruncateFullNotification(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			nt.CommentText = &comment
-			msg := formatNotification(defaultMessages(t), nt, "https://example.com/")
+			msg := Format(defaultMessages(t), nt, "https://example.com/")
 			out := assertTruncatedMessage(t, msg.Text, 4096)
 			for _, want := range []string{"acme/widgets", "alice", "#42 «Something broke»", body} {
 				if !strings.Contains(out, want) {

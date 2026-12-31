@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hg/gitea-telegram/internal/localization"
+	"github.com/hg/gitea-telegram/internal/notification"
 	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegram"
 	"github.com/hg/gitea-telegram/internal/telegramhtml"
@@ -27,10 +28,10 @@ func notificationExtra(m *localization.Catalog, nt *store.Notification, silent b
 	}
 }
 
-func (a *App) sendNotification(ctx context.Context, nt *store.Notification, silent bool) {
+func (a *Bot) sendNotification(ctx context.Context, nt *store.Notification, silent bool) {
 	messages := a.cfg.Messages
-	message := formatNotification(messages, nt, a.cfg.GiteaURL)
-	attachments := downloadAttachments(ctx, a.gitea, message.Attachments)
+	message := notification.Format(messages, nt, a.cfg.GiteaURL)
+	attachments := notification.DownloadAttachments(ctx, a.gitea, message.Attachments)
 	extra := notificationExtra(messages, nt, silent)
 	text := telegramhtml.Truncate(message.Text, 4096, messages.TruncationMarker)
 
@@ -52,7 +53,7 @@ func (a *App) sendNotification(ctx context.Context, nt *store.Notification, sile
 	}
 }
 
-func (a *App) deliverToChat(ctx context.Context, notificationID, chatID int64, text string, extra *telegram.SendMessageExtra, attachments []DownloadedAttachment) (sent bool) {
+func (a *Bot) deliverToChat(ctx context.Context, notificationID, chatID int64, text string, extra *telegram.SendMessageExtra, attachments []notification.DownloadedAttachment) (sent bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("could not send message", "chat_id", chatID, "panic", r)
@@ -71,14 +72,14 @@ func (a *App) deliverToChat(ctx context.Context, notificationID, chatID int64, t
 		slog.Error("could not save message", "chat_id", chatID, "error", err)
 	}
 	if len(attachments) > 0 {
-		if err := sendAttachments(ctx, a.bot, chatID, msg.MessageID, attachments, *extra.DisableNotification); err != nil {
+		if err := notification.SendAttachments(ctx, a.bot, chatID, msg.MessageID, attachments, *extra.DisableNotification); err != nil {
 			a.handleDeliveryError(ctx, chatID, err)
 		}
 	}
 	return sent
 }
 
-func (a *App) handleDeliveryError(ctx context.Context, chatID int64, err error) {
+func (a *Bot) handleDeliveryError(ctx context.Context, chatID int64, err error) {
 	slog.Error("could not send message", "chat_id", chatID, "error", err)
 	var telegramErr *telegram.Error
 	if errors.As(err, &telegramErr) && telegramErr.Code == http.StatusForbidden {
@@ -88,7 +89,7 @@ func (a *App) handleDeliveryError(ctx context.Context, chatID int64, err error) 
 	}
 }
 
-func (a *App) processNotifications(ctx context.Context) {
+func (a *Bot) processNotifications(ctx context.Context) {
 	if ctx.Err() != nil {
 		slog.Info("application stopped, not processing notifications")
 		return
@@ -109,9 +110,9 @@ func (a *App) processNotifications(ctx context.Context) {
 	}
 }
 
-// notifyLoop waits one period before each run: the interval is
+// PollNotifications waits one period before each run: the interval is
 // between completions and there are no catch-up bursts.
-func (a *App) notifyLoop(ctx context.Context) {
+func (a *Bot) PollNotifications(ctx context.Context) {
 	for {
 		if err := sleepCtx(ctx, a.cfg.NotificationCheckPeriod); err != nil {
 			return

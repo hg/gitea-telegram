@@ -1,10 +1,12 @@
 # Notification formatting corpus
 
-Corpus for `formatMessage` and the Markdown renderer `markdown.go`,
-exercised by `TestNotificationFormattingCorpus` in `markdown_test.go`.
+Corpus for the [notification formatter](../internal/notification/format.go)
+and [Markdown renderer](../internal/telegramhtml/markdown.go), exercised by
+`TestNotificationFormattingCorpus` in [`format_test.go`](../internal/notification/format_test.go).
 
 - `cases.json` — inputs: `name`, `description`, `comment_type` (symbolic →
-  `CommentType*` constants in `store.go`), `comment_text`, optional overrides
+  `CommentType*` constants in `internal/store/notifications.go`), `comment_text`,
+  optional overrides
 - `expected.json` — reviewed Telegram HTML and attachment metadata by case name
 
 For an intentional renderer change or a new case, regenerate the expected

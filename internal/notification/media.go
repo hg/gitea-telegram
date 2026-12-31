@@ -1,7 +1,8 @@
-package main
+package notification
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -15,7 +16,7 @@ type DownloadedAttachment struct {
 	ContentType string
 }
 
-func downloadAttachments(ctx context.Context, gitea *gitea.Client, refs []AttachmentRef) []DownloadedAttachment {
+func DownloadAttachments(ctx context.Context, gitea *gitea.Client, refs []AttachmentRef) []DownloadedAttachment {
 	if len(refs) == 0 {
 		return nil
 	}
@@ -27,7 +28,7 @@ func downloadAttachments(ctx context.Context, gitea *gitea.Client, refs []Attach
 			defer wg.Done()
 			buf, contentType, err := gitea.DownloadAttachment(ctx, ref.URL)
 			if err != nil {
-				suppressErr("download attachment", err)
+				slog.Error("promise failed", "what", "download attachment", "error", err)
 				return
 			}
 			results[i] = &DownloadedAttachment{AttachmentRef: ref, Buffer: buf, ContentType: contentType}
@@ -43,10 +44,10 @@ func downloadAttachments(ctx context.Context, gitea *gitea.Client, refs []Attach
 	return out
 }
 
-func sendAttachments(ctx context.Context, bot *telegram.Bot, chatID, origMsgID int64, attachments []DownloadedAttachment, silent bool) error {
+func SendAttachments(ctx context.Context, bot *telegram.Bot, chatID, origMsgID int64, attachments []DownloadedAttachment, silent bool) error {
 	extra := &telegram.SendMediaExtra{
-		DisableNotification: boolPtr(silent),
-		ReplyParameters:     &telegram.ReplyParameters{MessageID: origMsgID, AllowSendingWithoutReply: boolPtr(true)},
+		DisableNotification: &silent,
+		ReplyParameters:     &telegram.ReplyParameters{MessageID: origMsgID, AllowSendingWithoutReply: new(true)},
 	}
 
 	isPhoto := func(a DownloadedAttachment) bool {

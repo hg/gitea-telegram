@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"context"
@@ -41,8 +41,6 @@ func randomID(length int) string {
 
 func boolPtr(b bool) *bool { return &b }
 
-func strPtr(s string) *string { return &s }
-
 func derefStr(p *string) string {
 	if p == nil {
 		return ""
@@ -59,11 +57,4 @@ func callWithRecovery(what string, fn func()) {
 		}
 	}()
 	fn()
-}
-
-// suppressErr logs a failed operation.
-func suppressErr(what string, err error) {
-	if err != nil {
-		slog.Error("promise failed", "what", what, "error", err)
-	}
 }

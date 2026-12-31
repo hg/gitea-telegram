@@ -1,4 +1,5 @@
-package main
+// Package config loads the deployment settings from the environment.
+package config
 
 import (
 	"fmt"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hg/gitea-telegram/internal/auth"
 	"github.com/hg/gitea-telegram/internal/localization"
+	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
@@ -30,11 +33,7 @@ type Config struct {
 
 	NotificationCheckPeriod time.Duration
 
-	DBHost string
-	DBPort int
-	DBName string
-	DBUser string
-	DBPass string
+	Database store.DBConfig
 
 	GiteaToken     string // service token (attachment downloads)
 	GiteaAuthBasic string // base64 user:pass, mints per-user tokens
@@ -66,15 +65,6 @@ func parseAllowedGiteaUsernames(raw, nodeEnv string) ([]string, error) {
 	return nil, fmt.Errorf("ALLOWED_GITEA_USERNAMES is empty and NODE_ENV != production")
 }
 
-func allowedContains(list []string, lowerName string) bool {
-	for _, n := range list {
-		if n == lowerName {
-			return true
-		}
-	}
-	return false
-}
-
 // envInt is lenient like `Number(...) || def`:
 // missing, empty, non-numeric or zero values fall back to def.
 func envInt(raw string, def int) int {
@@ -101,7 +91,7 @@ func normalizeGiteaURL(raw string) (string, error) {
 	return raw, nil
 }
 
-func loadConfig() (*Config, error) {
+func Load() (*Config, error) {
 	if err := loadEnvFiles("."); err != nil {
 		return nil, err
 	}
@@ -114,7 +104,7 @@ func loadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The state secret keys the OAuth state HMAC (auth.go); empty would
+	// The state secret keys the OAuth state HMAC; empty would
 	// make states forgeable by anyone, so refuse to start without it.
 	if strings.TrimSpace(os.Getenv("OAUTH_STATE_SECRET")) == "" {
 		return nil, fmt.Errorf("OAUTH_STATE_SECRET is empty")
@@ -134,19 +124,21 @@ func loadConfig() (*Config, error) {
 		OAuthClientID:           os.Getenv("OAUTH_CLIENT_ID"),
 		OAuthClientSecret:       os.Getenv("OAUTH_CLIENT_SECRET"),
 		OAuthStateSecret:        os.Getenv("OAUTH_STATE_SECRET"),
-		OAuthStartURL:           giteaURL + "telegram-notifications/start",
-		OAuthRedirectURL:        giteaURL + "telegram-notifications/login",
+		OAuthStartURL:           giteaURL + auth.StartPath,
+		OAuthRedirectURL:        giteaURL + auth.LoginPath,
 		WebServerPort:           envInt(os.Getenv("WEB_SERVER_PORT"), 3000),
 		NotificationCheckPeriod: time.Duration(envInt(os.Getenv("NOTIFICATION_CHECK_PERIOD"), 10000)) * time.Millisecond,
-		DBHost:                  getenvDefault("DB_HOST", "localhost"),
-		DBPort:                  envInt(os.Getenv("DB_PORT"), 5432),
-		DBName:                  os.Getenv("DB_NAME"),
-		DBUser:                  os.Getenv("DB_USER"),
-		DBPass:                  os.Getenv("DB_PASS"),
-		GiteaToken:              os.Getenv("GITEA_TOKEN"),
-		GiteaAuthBasic:          os.Getenv("GITEA_AUTH_BASIC"),
-		TimeOff:                 offHours,
-		AllowedUsernames:        allowed,
+		Database: store.DBConfig{
+			Host:     getenvDefault("DB_HOST", "localhost"),
+			Port:     envInt(os.Getenv("DB_PORT"), 5432),
+			Name:     os.Getenv("DB_NAME"),
+			User:     os.Getenv("DB_USER"),
+			Password: os.Getenv("DB_PASS"),
+		},
+		GiteaToken:       os.Getenv("GITEA_TOKEN"),
+		GiteaAuthBasic:   os.Getenv("GITEA_AUTH_BASIC"),
+		TimeOff:          offHours,
+		AllowedUsernames: allowed,
 	}
 	return cfg, nil
 }

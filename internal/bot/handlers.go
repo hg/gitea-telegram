@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"fmt"
@@ -35,7 +35,7 @@ func issueButton(text, action string, userID, issueID int64) telegram.InlineKeyb
 	return callbackButton(text, fmt.Sprintf("%s %d %d", action, userID, issueID))
 }
 
-func (a *App) commands() []telegram.BotCommand {
+func (a *Bot) Commands() []telegram.BotCommand {
 	messages := a.cfg.Messages
 	return []telegram.BotCommand{
 		{Command: "/" + cmdHelp, Description: messages.HelpDescription},
@@ -45,7 +45,7 @@ func (a *App) commands() []telegram.BotCommand {
 	}
 }
 
-func (a *App) getHelp(c *telegram.Context) error {
+func (a *Bot) getHelp(c *telegram.Context) error {
 	commands, err := c.Bot.GetMyCommands(c.Ctx)
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ func parseMatchInt(s string) int64 {
 	return n
 }
 
-func (a *App) registerHandlers() {
+func (a *Bot) registerHandlers() {
 	bot := a.bot
 
 	bot.OnError(func(c *telegram.Context, orig error) {

@@ -1,6 +1,7 @@
-package main
+package store_test
 
 import (
+	"github.com/hg/gitea-telegram/internal/testkit"
 	"maps"
 	"slices"
 	"testing"
@@ -8,20 +9,22 @@ import (
 	"github.com/hg/gitea-telegram/internal/store"
 )
 
+func TestMain(m *testing.M) { testkit.RunPostgresTests(m) }
+
 func TestGetNotifications(t *testing.T) {
 	t.Parallel()
-	pool, _ := newTestDB(t)
+	pool, _ := testkit.NewDB(t, "../../schema.sql")
 	allowed := store.New(pool, []string{"alice"})
-	seedBasic(t, pool)
-	dbExec(t, pool, `UPDATE public."user" SET name = 'Alice' WHERE id = 1`)
-	dbExec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content, type) VALUES
+	testkit.SeedBasic(t, pool)
+	testkit.Exec(t, pool, `UPDATE public."user" SET name = 'Alice' WHERE id = 1`)
+	testkit.Exec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content, type) VALUES
 		(1000, 101, 2, 'please review', 21),
 		(1001, 100, 2, '', 1),
 		(1002, 100, 2, 'pushed commits', 29)`)
-	dbExec(t, pool, `INSERT INTO telegram.subscription(user_id, chat_id, notify_always) VALUES
+	testkit.Exec(t, pool, `INSERT INTO telegram.subscription(user_id, chat_id, notify_always) VALUES
 		(1, 100, TRUE), (1, 101, FALSE), (2, 200, FALSE)`)
 	// 5: already read; 6: too old; 7: PR push; 8: no subscription.
-	dbExec(t, pool, `
+	testkit.Exec(t, pool, `
 		WITH ts AS (SELECT EXTRACT(EPOCH FROM NOW())::bigint AS now)
 		INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, status, updated_unix)
 		SELECT v.id, v.user_id, 10, v.issue_id, v.comment_id, v.status, ts.now - v.age
@@ -60,7 +63,7 @@ func TestGetNotifications(t *testing.T) {
 				switch n.ID {
 				case 1:
 					if n.ReceiverID != 1 || !n.IsPull || n.RepoName != "acme/widgets" || n.IssueIndex != 8 ||
-						derefStr(n.AuthorName) != "bob" || derefStr(n.CommentText) != "please review" ||
+						(n.AuthorName == nil || *n.AuthorName != "bob") || (n.CommentText == nil || *n.CommentText != "please review") ||
 						n.CommentType == nil || *n.CommentType != store.CommentTypeCode {
 						t.Errorf("code notification = %+v", n)
 					}

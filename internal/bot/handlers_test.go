@@ -1,7 +1,8 @@
-package main
+package bot
 
 import (
 	"encoding/json"
+	"github.com/hg/gitea-telegram/internal/testkit"
 	"net/http"
 	"slices"
 	"testing"
@@ -10,24 +11,23 @@ import (
 	tg "github.com/hg/gitea-telegram/internal/telegram"
 )
 
-func newHandlerApp(t *testing.T, giteaResponder func(recordedGiteaRequest) giteaReply) (*testApp, *fakeTelegram, *fakeGitea) {
+func newHandlerApp(t *testing.T, giteaResponder func(testkit.GiteaRequest) testkit.GiteaReply) (*testApp, *testkit.Telegram, *testkit.Gitea) {
 	t.Helper()
-	app, telegram, gitea := newTestApp(t, nil, tgOK(), giteaResponder)
-	app.registerHandlers()
+	app, telegram, gitea := newTestApp(t, nil, testkit.TelegramOK(), giteaResponder)
 	return app, telegram, gitea
 }
 
 func cbUpdate(data string, chatID int64) tg.Update {
 	return tg.Update{CallbackQuery: &tg.CallbackQuery{
 		ID:      "cb1",
-		Data:    strPtr(data),
+		Data:    new(data),
 		Message: &tg.Message{MessageID: 50, Chat: tg.Chat{ID: chatID, Type: "private"}},
 	}}
 }
 
-func methodCalls(fake *fakeTelegram, method string) []recordedCall {
-	var out []recordedCall
-	for _, call := range fake.snapshot() {
+func methodCalls(fake *testkit.Telegram, method string) []testkit.TelegramCall {
+	var out []testkit.TelegramCall
+	for _, call := range fake.Calls() {
 		if call.Method == method {
 			out = append(out, call)
 		}
@@ -35,7 +35,7 @@ func methodCalls(fake *fakeTelegram, method string) []recordedCall {
 	return out
 }
 
-func sendTexts(fake *fakeTelegram) []string {
+func sendTexts(fake *testkit.Telegram) []string {
 	var texts []string
 	for _, call := range methodCalls(fake, "sendMessage") {
 		text, _ := call.Params["text"].(string)
@@ -44,7 +44,7 @@ func sendTexts(fake *fakeTelegram) []string {
 	return texts
 }
 
-func assertCallbackButtons(t *testing.T, call recordedCall, want ...string) []string {
+func assertCallbackButtons(t *testing.T, call testkit.TelegramCall, want ...string) []string {
 	t.Helper()
 	raw, err := json.Marshal(call.Params["reply_markup"])
 	if err != nil {
@@ -73,26 +73,26 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	const commentURL = "https://gitea.test/acme/widgets/issues/7#issuecomment-77"
 	const saved = "Комментарий [опубликован](" + commentURL + ").\nЕго можно изменить, отредактировав ваше сообщение выше."
 	const edited = "Комментарий [обновлён](" + commentURL + ")."
-	app, telegram, gitea := newHandlerApp(t, func(req recordedGiteaRequest) giteaReply {
+	app, telegram, gitea := newHandlerApp(t, func(req testkit.GiteaRequest) testkit.GiteaReply {
 		switch {
 		case req.Method == http.MethodPost && req.Path == issueComments:
-			return giteaJSON(201, gitea.GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
+			return testkit.GiteaJSON(201, gitea.GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
 		case req.Method == http.MethodPatch && req.Path == commentPath:
-			return giteaJSON(200, gitea.GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
+			return testkit.GiteaJSON(200, gitea.GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
 		case req.Method == http.MethodDelete && req.Path == commentPath:
-			return giteaReply{Status: 204}
+			return testkit.GiteaReply{Status: 204}
 		}
-		return giteaReply{Status: 404}
+		return testkit.GiteaReply{Status: 404}
 	})
-	seedBasic(t, app.pool)
+	testkit.SeedBasic(t, app.pool)
 	// The fake Gitea response refers to comment 77 and its notification to Bob.
-	dbExec(t, app.pool, `INSERT INTO public.comment(id, issue_id, poster_id, content) VALUES (77, 100, 1, 'hello')`)
-	dbExec(t, app.pool, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
+	testkit.Exec(t, app.pool, `INSERT INTO public.comment(id, issue_id, poster_id, content) VALUES (77, 100, 1, 'hello')`)
+	testkit.Exec(t, app.pool, `INSERT INTO public.notification(id, user_id, repo_id, issue_id, comment_id, updated_unix)
 		VALUES (1, 1, 10, 100, NULL, 1), (2, 2, 10, 100, 77, 1)`)
-	dbExec(t, app.pool, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (10, $1, 1)`, fakeChatID)
-	dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token'), (2, 'bob-token')`)
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.message(message_id, chat_id, notification_id) VALUES (10, $1, 1)`, testkit.ChatID)
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token'), (2, 'bob-token')`)
 
-	update := textUpdate("  hello  ", 1)
+	update := testkit.TextUpdate("  hello  ", 1)
 	update.Message.MessageID = 20
 	update.Message.ReplyToMessage = &tg.Message{MessageID: 10}
 	app.bot.HandleUpdate(t.Context(), update)
@@ -104,11 +104,11 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	deleteButton := assertCallbackButtons(t, edits[0], "deleteComment 77")[0]
 
 	app.bot.HandleUpdate(t.Context(), tg.Update{EditedMessage: &tg.Message{
-		MessageID: 20, Chat: testChat, Text: strPtr("  edited text  "),
+		MessageID: 20, Chat: testkit.Chat, Text: new("  edited text  "),
 	}})
-	app.bot.HandleUpdate(t.Context(), cbUpdate(deleteButton, fakeChatID))
+	app.bot.HandleUpdate(t.Context(), cbUpdate(deleteButton, testkit.ChatID))
 
-	calls := gitea.snapshot()
+	calls := gitea.Calls()
 	if len(calls) != 3 {
 		t.Fatalf("want POST, PATCH and DELETE in Gitea, got %+v", calls)
 	}
@@ -139,30 +139,29 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 
 func TestReplyDoesNotPostWithoutNotificationMapping(t *testing.T) {
 	app, telegram, gitea := newHandlerApp(t, nil)
-	update := textUpdate("hello", 1)
+	update := testkit.TextUpdate("hello", 1)
 	update.Message.ReplyToMessage = &tg.Message{MessageID: 999}
 	app.bot.HandleUpdate(t.Context(), update)
 
 	if texts := sendTexts(telegram); !slices.Equal(texts, []string{"На это сообщение нельзя ответить."}) {
 		t.Errorf("replies = %q", texts)
 	}
-	if calls := gitea.snapshot(); len(calls) != 0 {
+	if calls := gitea.Calls(); len(calls) != 0 {
 		t.Errorf("Gitea called for unrelated reply: %+v", calls)
 	}
 }
 
 func TestHelpListsTelegramCommands(t *testing.T) {
-	app, telegram, _ := newHTTPTestApp(t, &Config{}, func(call recordedCall) apiReply {
+	app, telegram, _ := newHTTPTestApp(t, nil, nil, func(call testkit.TelegramCall) testkit.TelegramReply {
 		if call.Method == "getMyCommands" {
-			return apiReply{Result: []map[string]string{
+			return testkit.TelegramReply{Result: []map[string]string{
 				{"command": "subscribe", "description": "subscribe to notifications"},
 				{"command": "settings", "description": "change settings"},
 			}}
 		}
-		return tgOK()(call)
+		return testkit.TelegramOK()(call)
 	}, nil)
-	app.registerHandlers()
-	app.bot.HandleUpdate(t.Context(), textUpdate("/help", 1))
+	app.bot.HandleUpdate(t.Context(), testkit.TextUpdate("/help", 1))
 
 	want := []string{"/subscribe — subscribe to notifications\n/settings — change settings\n"}
 	if texts := sendTexts(telegram); !slices.Equal(texts, want) {
@@ -171,26 +170,26 @@ func TestHelpListsTelegramCommands(t *testing.T) {
 }
 
 func TestStopwatchButtons(t *testing.T) {
-	app, telegram, gitea := newHandlerApp(t, func(recordedGiteaRequest) giteaReply {
-		return giteaReply{Status: 204}
+	app, telegram, gitea := newHandlerApp(t, func(testkit.GiteaRequest) testkit.GiteaReply {
+		return testkit.GiteaReply{Status: 204}
 	})
-	seedBasic(t, app.pool)
-	dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
+	testkit.SeedBasic(t, app.pool)
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
 
-	app.bot.HandleUpdate(t.Context(), cbUpdate("startIssue 1 100", fakeChatID))
+	app.bot.HandleUpdate(t.Context(), cbUpdate("startIssue 1 100", testkit.ChatID))
 	started := methodCalls(telegram, "sendMessage")
 	if len(started) != 1 || started[0].Params["text"] != "Вы начали выполнение задачи 'Something broke'." {
 		t.Fatalf("start confirmation = %+v", started)
 	}
 	stopButton := assertCallbackButtons(t, started[0], "stopIssue 1 100")[0]
-	app.bot.HandleUpdate(t.Context(), cbUpdate(stopButton, fakeChatID))
+	app.bot.HandleUpdate(t.Context(), cbUpdate(stopButton, testkit.ChatID))
 	stopped := methodCalls(telegram, "sendMessage")
 	if len(stopped) != 2 || stopped[1].Params["text"] != "Вы остановили выполнение задачи 'Something broke'." {
 		t.Fatalf("stop confirmation = %+v", stopped)
 	}
 	assertCallbackButtons(t, stopped[1], "startIssue 1 100")
 
-	calls := gitea.snapshot()
+	calls := gitea.Calls()
 	if len(calls) != 2 {
 		t.Fatalf("stopwatch calls = %+v", calls)
 	}
@@ -212,17 +211,17 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 		{"API failure updates existing watch", 500, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app, telegram, gitea := newHandlerApp(t, func(recordedGiteaRequest) giteaReply {
-				return giteaReply{Status: tc.response}
+			app, telegram, gitea := newHandlerApp(t, func(testkit.GiteaRequest) testkit.GiteaReply {
+				return testkit.GiteaReply{Status: tc.response}
 			})
-			seedBasic(t, app.pool)
-			dbExec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
-			dbExec(t, app.pool, `INSERT INTO public.issue_watch(user_id, issue_id, is_watching, created_unix, updated_unix)
+			testkit.SeedBasic(t, app.pool)
+			testkit.Exec(t, app.pool, `INSERT INTO telegram.token(user_id, token) VALUES (1, 'alice-token')`)
+			testkit.Exec(t, app.pool, `INSERT INTO public.issue_watch(user_id, issue_id, is_watching, created_unix, updated_unix)
 				VALUES (1, 100, TRUE, 1, 1), (2, 100, TRUE, 1, 1)`)
 
-			app.bot.HandleUpdate(t.Context(), cbUpdate("unsubIssue 1 100", fakeChatID))
+			app.bot.HandleUpdate(t.Context(), cbUpdate("unsubIssue 1 100", testkit.ChatID))
 
-			calls := gitea.snapshot()
+			calls := gitea.Calls()
 			if len(calls) != 1 || calls[0].Method != http.MethodDelete || calls[0].Auth != "token alice-token" ||
 				calls[0].Path != "/api/v1/repos/acme/widgets/issues/7/subscriptions/alice" {
 				t.Errorf("issue unsubscribe calls = %+v", calls)
@@ -245,23 +244,23 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) {
 	const otherChat = 200
 	app, telegram, _ := newHandlerApp(t, nil)
-	seedBasic(t, app.pool)
-	dbExec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id)
-		VALUES (1, $1), (2, $1), (1, $2)`, fakeChatID, otherChat)
+	testkit.SeedBasic(t, app.pool)
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id)
+		VALUES (1, $1), (2, $1), (1, $2)`, testkit.ChatID, otherChat)
 
-	app.bot.HandleUpdate(t.Context(), textUpdate("/settings", 1))
+	app.bot.HandleUpdate(t.Context(), testkit.TextUpdate("/settings", 1))
 	settings := methodCalls(telegram, "sendMessage")
 	if len(settings) != 1 || settings[0].Params["text"] != "Выберите подписку." {
 		t.Fatalf("settings menu = %+v", settings)
 	}
 	assertCallbackButtons(t, settings[0], "settings-user 1", "settings-user 2")
-	app.bot.HandleUpdate(t.Context(), cbUpdate("settings-user 1", fakeChatID))
+	app.bot.HandleUpdate(t.Context(), cbUpdate("settings-user 1", testkit.ChatID))
 	settings = methodCalls(telegram, "sendMessage")
 	if len(settings) != 2 || settings[1].Params["text"] != "Настройки подписки alice" {
 		t.Fatalf("user settings = %+v", settings)
 	}
 	toggle := assertCallbackButtons(t, settings[1], "toggle 1 notify_always")[0]
-	app.bot.HandleUpdate(t.Context(), cbUpdate(toggle, fakeChatID))
+	app.bot.HandleUpdate(t.Context(), cbUpdate(toggle, testkit.ChatID))
 
 	assertSubscriptions := func(chatID int64, want map[int64]bool) {
 		t.Helper()
@@ -275,13 +274,13 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 			}
 		}
 	}
-	assertSubscriptions(fakeChatID, map[int64]bool{1: false, 2: true})
+	assertSubscriptions(testkit.ChatID, map[int64]bool{1: false, 2: true})
 	assertSubscriptions(otherChat, map[int64]bool{1: true})
 
-	app.bot.HandleUpdate(t.Context(), cbUpdate(toggle, fakeChatID))
-	assertSubscriptions(fakeChatID, map[int64]bool{1: true, 2: true})
+	app.bot.HandleUpdate(t.Context(), cbUpdate(toggle, testkit.ChatID))
+	assertSubscriptions(testkit.ChatID, map[int64]bool{1: true, 2: true})
 
-	app.bot.HandleUpdate(t.Context(), textUpdate("/unsubscribe", 2))
+	app.bot.HandleUpdate(t.Context(), testkit.TextUpdate("/unsubscribe", 2))
 	menu := methodCalls(telegram, "sendMessage")
 	if len(menu) != 5 || menu[2].Params["text"] != "Вы больше не будете получать уведомления в нерабочее время." ||
 		menu[3].Params["text"] != "Вы подписались на получение уведомлений в нерабочее время." ||
@@ -289,8 +288,8 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 		t.Fatalf("toggle confirmation and unsubscribe menu = %+v", menu)
 	}
 	assertCallbackButtons(t, menu[4], "unsubUser 1", "unsubUser 2")
-	app.bot.HandleUpdate(t.Context(), cbUpdate("unsubUser 1", fakeChatID))
-	assertSubscriptions(fakeChatID, map[int64]bool{2: true})
+	app.bot.HandleUpdate(t.Context(), cbUpdate("unsubUser 1", testkit.ChatID))
+	assertSubscriptions(testkit.ChatID, map[int64]bool{2: true})
 	assertSubscriptions(otherChat, map[int64]bool{1: true})
 	if texts := sendTexts(telegram); len(texts) != 6 || texts[5] != "Вы успешно отписались от оповещений." {
 		t.Errorf("unsubscribe confirmation = %q", texts)

@@ -1,6 +1,5 @@
-package main
-
-//go:generate env UPDATE_CORPUS=1 go test -run TestGenerateCorpus -count=1 .
+// Package notification prepares notification text and media for Telegram.
+package notification
 
 import (
 	"fmt"
@@ -24,7 +23,7 @@ type AttachmentRef struct {
 	Image    bool
 }
 
-type formattedMessage struct {
+type Message struct {
 	Text        string
 	Attachments []AttachmentRef
 }
@@ -73,7 +72,7 @@ func notificationType(m *localization.Catalog, nt *store.Notification) string {
 	}
 }
 
-func formatNotification(m *localization.Catalog, nt *store.Notification, giteaURL string) formattedMessage {
+func Format(m *localization.Catalog, nt *store.Notification, giteaURL string) Message {
 	repoURL := giteaURL + nt.RepoName
 	data := localization.Notification{
 		Repository:    telegramhtml.EscapeText(nt.RepoName),
@@ -83,25 +82,24 @@ func formatNotification(m *localization.Catalog, nt *store.Notification, giteaUR
 		IssueNumber:   nt.IssueIndex,
 		Event:         telegramhtml.EscapeText(notificationType(m, nt)),
 	}
-	if author := derefStr(nt.AuthorName); author != "" {
-		data.Author = telegramhtml.EscapeText(author)
-		data.AuthorURL = telegramhtml.EscapeAttribute(giteaURL + author)
+	if nt.AuthorName != nil && *nt.AuthorName != "" {
+		data.Author = telegramhtml.EscapeText(*nt.AuthorName)
+		data.AuthorURL = telegramhtml.EscapeAttribute(giteaURL + *nt.AuthorName)
 	}
 
-	comment := derefStr(nt.CommentText)
-	if comment == "" {
-		return formattedMessage{Text: m.Notification(data)}
+	if nt.CommentText == nil || *nt.CommentText == "" {
+		return Message{Text: m.Notification(data)}
 	}
 	// Extract attachments before converting the rest of the
 	// comment: current Gitea writes relative destinations such as
 	// `![image.png](attachments/<uuid>)` and
 	// `[file.xlsx](attachments/<uuid>)`, older ones absolute
 	// `/attachments/<uuid>` paths.
-	replaced, attachments := replaceAttachments(m, comment, repoURL)
+	replaced, attachments := replaceAttachments(m, *nt.CommentText, repoURL)
 
 	data.HasComment = true
 	data.Comment = telegramhtml.Render(replaced)
-	return formattedMessage{
+	return Message{
 		Text:        m.Notification(data),
 		Attachments: attachments,
 	}
