@@ -40,15 +40,12 @@ type Config struct {
 
 	TimeOff timeoff.Config
 
-	// AllowedUsernames is nil when empty + production (all users).
-	// Non-nil restricts notifications/subscriptions to that list.
+	// AllowedUsernames restricts notifications and subscriptions when set.
+	// A nil list allows all users.
 	AllowedUsernames []string
 }
 
-// parseAllowedGiteaUsernames implements the allowlist rule:
-// a non-empty comma-separated list (trimmed, lowercased) wins; empty
-// means "all users" only in production, otherwise it is a fatal error.
-func parseAllowedGiteaUsernames(raw, nodeEnv string) ([]string, error) {
+func parseAllowedGiteaUsernames(raw string) []string {
 	var names []string
 	for _, name := range strings.Split(raw, ",") {
 		name = strings.ToLower(strings.TrimSpace(name))
@@ -56,13 +53,7 @@ func parseAllowedGiteaUsernames(raw, nodeEnv string) ([]string, error) {
 			names = append(names, name)
 		}
 	}
-	if len(names) > 0 {
-		return names, nil
-	}
-	if nodeEnv == "production" {
-		return nil, nil
-	}
-	return nil, fmt.Errorf("ALLOWED_GITEA_USERNAMES is empty and NODE_ENV != production")
+	return names
 }
 
 // envInt is lenient like `Number(...) || def`:
@@ -96,11 +87,6 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	giteaURL, err := normalizeGiteaURL(os.Getenv("GITEA_URL"))
-	if err != nil {
-		return nil, err
-	}
-	nodeEnv := os.Getenv("NODE_ENV")
-	allowed, err := parseAllowedGiteaUsernames(os.Getenv("ALLOWED_GITEA_USERNAMES"), nodeEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +124,7 @@ func Load() (*Config, error) {
 		GiteaToken:       os.Getenv("GITEA_TOKEN"),
 		GiteaAuthBasic:   os.Getenv("GITEA_AUTH_BASIC"),
 		TimeOff:          offHours,
-		AllowedUsernames: allowed,
+		AllowedUsernames: parseAllowedGiteaUsernames(os.Getenv("ALLOWED_GITEA_USERNAMES")),
 	}
 	return cfg, nil
 }

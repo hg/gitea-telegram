@@ -168,7 +168,11 @@ telegram:
 ```
 
 `GITEA_URL` is your Gitea instance's public base URL (with a trailing
-slash). Everything except `GOOGLE_API_KEY` is required.
+slash). Of the variables in the example, only `GOOGLE_API_KEY` is optional.
+
+Set `ALLOWED_GITEA_USERNAMES=alice,bob` to restrict subscriptions and
+notifications to those Gitea users. If it is unset or empty, all users
+are allowed.
 
 ### 9. Subscribe your users
 

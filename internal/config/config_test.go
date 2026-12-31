@@ -19,7 +19,7 @@ func isolatedConfigEnv(t *testing.T) string {
 		"GITEA_URL", "TELEGRAM_TOKEN", "OAUTH_CLIENT_ID", "OAUTH_CLIENT_SECRET",
 		"OAUTH_STATE_SECRET", "WEB_SERVER_PORT", "NOTIFICATION_CHECK_PERIOD",
 		"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASS", "GITEA_TOKEN",
-		"GITEA_AUTH_BASIC", "GOOGLE_API_KEY", "ALLOWED_GITEA_USERNAMES", "NODE_ENV",
+		"GITEA_AUTH_BASIC", "GOOGLE_API_KEY", "ALLOWED_GITEA_USERNAMES",
 		"BOT_LANGUAGE",
 		"HOLIDAY_COUNTRY", "HOLIDAY_TIMEZONE", "HOLIDAY_CALENDAR_ID",
 		"WORK_DAYS", "WORK_START", "WORK_END",
@@ -37,7 +37,7 @@ func TestLoadConfigPrecedence(t *testing.T) {
 	for file, content := range map[string]string{
 		".env": "# defaults\nGITEA_URL=https://template.invalid/\nDB_HOST=template-db\nDB_PORT=5432\nNOTIFICATION_CHECK_PERIOD=2500\n",
 		".env.local": "GITEA_URL='https://gitea.test/sub'\nDB_HOST=local-db\nDB_PORT=5433\n" +
-			"NODE_ENV=development\nOAUTH_STATE_SECRET=\"test-secret\"\nALLOWED_GITEA_USERNAMES= Alice , , BOB\n",
+			"OAUTH_STATE_SECRET=\"test-secret\"\nALLOWED_GITEA_USERNAMES= Alice , , BOB\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -77,7 +77,6 @@ func TestLoadConfigPrecedence(t *testing.T) {
 func TestLoadConfigMessageLanguage(t *testing.T) {
 	isolatedConfigEnv(t)
 	t.Setenv("GITEA_URL", "https://gitea.test/")
-	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
 	t.Setenv("BOT_LANGUAGE", "en")
 	cfg, err := Load()
@@ -96,7 +95,6 @@ func TestLoadConfigMessageLanguage(t *testing.T) {
 func TestLoadConfigTimeOffOverrides(t *testing.T) {
 	isolatedConfigEnv(t)
 	t.Setenv("GITEA_URL", "https://gitea.test/")
-	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
 	t.Setenv("HOLIDAY_COUNTRY", "USA")
 	t.Setenv("HOLIDAY_TIMEZONE", "America/New_York")
@@ -141,31 +139,25 @@ func TestTimeOffConfigRejectsInvalidSettings(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRequiresAllowlistOutsideProduction(t *testing.T) {
+func TestLoadConfigOptionalAllowlist(t *testing.T) {
 	for _, tc := range []struct {
-		name, env, allow string
-		want             []string
-		rejected         bool
+		name  string
+		allow *string
+		want  []string
 	}{
-		{"production can notify all users", "production", "", nil, false},
-		{"production can restrict delivery", "production", "Alice", []string{"alice"}, false},
-		{"development without allowlist", "development", "", nil, true},
-		{"development with blank entries", "development", " , , ", nil, true},
-		{"unset environment without allowlist", "", "", nil, true},
+		{"unset allows all users", nil, nil},
+		{"empty allows all users", new(""), nil},
+		{"blank entries allow all users", new(" , , "), nil},
+		{"non-empty restricts delivery", new("Alice"), []string{"alice"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolatedConfigEnv(t)
 			t.Setenv("GITEA_URL", "https://gitea.test/")
 			t.Setenv("OAUTH_STATE_SECRET", "test-secret")
-			t.Setenv("NODE_ENV", tc.env)
-			t.Setenv("ALLOWED_GITEA_USERNAMES", tc.allow)
-			cfg, err := Load()
-			if tc.rejected {
-				if err == nil || !strings.Contains(err.Error(), "ALLOWED_GITEA_USERNAMES") {
-					t.Fatalf("error = %v, want allowlist rejection", err)
-				}
-				return
+			if tc.allow != nil {
+				t.Setenv("ALLOWED_GITEA_USERNAMES", *tc.allow)
 			}
+			cfg, err := Load()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +171,6 @@ func TestLoadConfigRequiresAllowlistOutsideProduction(t *testing.T) {
 func TestLoadConfigRejectsMissingOAuthStateSecret(t *testing.T) {
 	isolatedConfigEnv(t)
 	t.Setenv("GITEA_URL", "https://gitea.test/")
-	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "   ")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OAUTH_STATE_SECRET") {
 		t.Fatalf("error = %v, want missing OAuth state secret rejection", err)
