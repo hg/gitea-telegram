@@ -210,9 +210,10 @@ Google Calendar key is configured.
   notification status, token ownership, and issue watches). Setup
   therefore needs database permissions and several tokens/secrets — see
   Installation.
-- Only Russian is bundled (`BOT_LANGUAGE=ru`, the default). User-facing
-  strings live in `messages_ru.go`; translations can be added as new message
-  catalogs.
+- Only Russian is bundled (`BOT_LANGUAGE=ru`, the default). The catalog in
+  [`messages_ru.go`](messages_ru.go) uses whole-message templates with named
+  fields such as `{{.IssueTitle}}`. Translations can reorder fields and move
+  optional clauses within the message.
 
 ## Installation
 

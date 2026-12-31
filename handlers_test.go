@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -72,6 +71,8 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	const issueComments = "/api/v1/repos/acme/widgets/issues/7/comments"
 	const commentPath = "/api/v1/repos/acme/widgets/issues/comments/77"
 	const commentURL = "https://gitea.test/acme/widgets/issues/7#issuecomment-77"
+	const saved = "Комментарий [опубликован](" + commentURL + ").\nЕго можно изменить, отредактировав ваше сообщение выше."
+	const edited = "\nКомментарий [обновлён](" + commentURL + ").\n"
 	app, telegram, gitea := newHandlerApp(t, func(req recordedGiteaRequest) giteaReply {
 		switch {
 		case req.Method == http.MethodPost && req.Path == issueComments:
@@ -96,7 +97,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	update.Message.ReplyToMessage = &tg.Message{MessageID: 10}
 	app.bot.HandleUpdate(t.Context(), update)
 	edits := methodCalls(telegram, "editMessageText")
-	if len(edits) != 1 || edits[0].Params["text"] != russian.commentSaved(commentURL, []string{"bob"}) ||
+	if len(edits) != 1 || edits[0].Params["text"] != saved+"\nУведомления получат: `bob`." ||
 		edits[0].Params["message_id"] != float64(50) {
 		t.Fatalf("comment confirmation edit = %+v", edits)
 	}
@@ -127,7 +128,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 			}
 		}
 	}
-	if texts := sendTexts(telegram); !slices.Equal(texts, []string{russian.commentSaved(commentURL, nil), fmt.Sprintf(russian.commentEditedFormat, commentURL)}) {
+	if texts := sendTexts(telegram); !slices.Equal(texts, []string{saved, edited}) {
 		t.Errorf("comment confirmations = %q", texts)
 	}
 	edits = methodCalls(telegram, "editMessageText")
@@ -178,13 +179,13 @@ func TestStopwatchButtons(t *testing.T) {
 
 	app.bot.HandleUpdate(t.Context(), cbUpdate("startIssue 1 100", fakeChatID))
 	started := methodCalls(telegram, "sendMessage")
-	if len(started) != 1 || started[0].Params["text"] != fmt.Sprintf(russian.stopwatchStartedFormat, "Something broke") {
+	if len(started) != 1 || started[0].Params["text"] != "\nВы начали выполнение задачи 'Something broke'.\n" {
 		t.Fatalf("start confirmation = %+v", started)
 	}
 	stopButton := assertCallbackButtons(t, started[0], "stopIssue 1 100")[0]
 	app.bot.HandleUpdate(t.Context(), cbUpdate(stopButton, fakeChatID))
 	stopped := methodCalls(telegram, "sendMessage")
-	if len(stopped) != 2 || stopped[1].Params["text"] != fmt.Sprintf(russian.stopwatchStoppedFormat, "Something broke") {
+	if len(stopped) != 2 || stopped[1].Params["text"] != "\nВы остановили выполнение задачи 'Something broke'.\n" {
 		t.Fatalf("stop confirmation = %+v", stopped)
 	}
 	assertCallbackButtons(t, stopped[1], "startIssue 1 100")
@@ -234,7 +235,7 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 					t.Errorf("watch for user %d = %v, err=%v; want %v", userID, watching, err, want)
 				}
 			}
-			if texts := sendTexts(telegram); !slices.Equal(texts, []string{fmt.Sprintf(russian.issueUnsubbedFormat, "Something broke")}) {
+			if texts := sendTexts(telegram); !slices.Equal(texts, []string{"\nВы успешно отписались от получения уведомлений по задаче 'Something broke'.\n"}) {
 				t.Errorf("unsubscribe confirmation = %q", texts)
 			}
 		})
@@ -256,7 +257,7 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 	assertCallbackButtons(t, settings[0], "settings-user 1", "settings-user 2")
 	app.bot.HandleUpdate(t.Context(), cbUpdate("settings-user 1", fakeChatID))
 	settings = methodCalls(telegram, "sendMessage")
-	if len(settings) != 2 || settings[1].Params["text"] != fmt.Sprintf(russian.userSettingsFormat, "alice") {
+	if len(settings) != 2 || settings[1].Params["text"] != "\nНастройки подписки alice\n" {
 		t.Fatalf("user settings = %+v", settings)
 	}
 	toggle := assertCallbackButtons(t, settings[1], "toggle 1 notify_always")[0]

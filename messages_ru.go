@@ -1,5 +1,7 @@
 package main
 
+import "github.com/hg/gitea-telegram/internal/telegram"
+
 // Keep spacing and Telegram markup in the translated strings.
 var russian = messageCatalog{
 	giteaCodeEmpty: `
@@ -99,60 +101,65 @@ var russian = messageCatalog{
 	timeOffNotificationsEnabled: `
 Вы подписались на получение уведомлений в нерабочее время.
 `,
-	loginOAuthFormat: `
-Чтобы подписаться на уведомления, перейдите на [эту страницу](%s/%d).
+	loginOAuth: compileMessage[linkMessage]("loginOAuth", `
+Чтобы подписаться на уведомления, перейдите на [эту страницу]({{.URL}}).
 Вы будете перенаправлены в Gitea.
 Разрешите боту доступ к своему аккаунту, нажав красную кнопку.
 Не закрывайте страницу в браузере, пока бот не оповестит вас о завершении подписки.
-`,
-	stopwatchStartedFormat: `
-Вы начали выполнение задачи '%s'.
-`,
-	stopwatchStoppedFormat: `
-Вы остановили выполнение задачи '%s'.
-`,
-	commentUnexpectedResponseFormat: `
+`),
+	stopwatchStarted: compileMessage[issueMessage]("stopwatchStarted", `
+Вы начали выполнение задачи '{{.Title}}'.
+`),
+	stopwatchStopped: compileMessage[issueMessage]("stopwatchStopped", `
+Вы остановили выполнение задачи '{{.Title}}'.
+`),
+	commentUnexpectedResponse: compileMessage[linkMessage]("commentUnexpectedResponse", `
 Сервер вернул неожиданный ответ.
 Возможно, комментарий был сохранён.
-Проверьте самостоятельно [через браузер](%s).
-`,
-	commentSavedFormat:     "Комментарий [опубликован](%s).\nЕго можно изменить, отредактировав ваше сообщение выше.",
-	commentReceiversFormat: "\nУведомления получат: %s.",
-	commentEditedFormat: `
-Комментарий [обновлён](%s).
-`,
-	issueUnsubbedFormat: `
-Вы успешно отписались от получения уведомлений по задаче '%s'.
-`,
-	subscribedFormat: "\nВы подписаны на уведомления пользователя `%s`.\n",
-	userSettingsFormat: `
-Настройки подписки %s
-`,
-	notFoundPage:             "Not Found",
-	helpCommandFormat:        "/%s — %s\n",
-	helpDescription:          "получить справку",
-	subscribeDescription:     "подписаться на уведомления",
-	unsubscribeDescription:   "отписаться от уведомлений",
-	settingsDescription:      "изменение настроек подписки",
-	commentEvent:             "Комментарий",
-	pullReopenedEvent:        "PR переоткрыт",
-	issueReopenedEvent:       "Задача переоткрыта",
-	pullCloseEvent:           "Закрыт PR",
-	issueCloseEvent:          "Закрыта задача",
-	assignEvent:              "Назначен ответственный",
-	reviewRequestedEvent:     "Запрос review",
-	reviewDismissedEvent:     "Ваш review отклонён",
-	reviewPostedEvent:        "Опубликован review",
-	codeCommentEvent:         "Комментарий к коду",
-	pullMergedEvent:          "PR слит",
-	pullClosed:               "PR закрыт",
-	issueClosed:              "Задача закрыта",
-	newPull:                  "Новый PR",
-	newIssue:                 "Новая задача",
-	notificationAuthorFormat: " от %s",
-	notificationIssueFormat:  "#%d «%s»",
-	notificationHeaderFormat: "в %s%s\n<b>%s:</b> %s",
-	fileAttachmentFormat:     "(файл ↓ №%d)",
-	imageAttachmentFormat:    "(изображение ↓ №%d)",
-	truncationMarker:         "\n… (обрезано)",
+Проверьте самостоятельно [через браузер]({{.URL}}).
+`),
+	commentSaved: compileMessage[postedCommentMessage]("commentSaved",
+		"Комментарий [опубликован]({{.URL}}).\n"+
+			"Его можно изменить, отредактировав ваше сообщение выше.{{if .Recipients}}\n"+
+			"Уведомления получат: {{range $i, $nick := .Recipients}}{{if $i}}, {{end}}`{{$nick}}`{{end}}.{{end}}"),
+	commentEdited: compileMessage[linkMessage]("commentEdited", `
+Комментарий [обновлён]({{.URL}}).
+`),
+	issueUnsubbed: compileMessage[issueMessage]("issueUnsubbed", `
+Вы успешно отписались от получения уведомлений по задаче '{{.Title}}'.
+`),
+	subscribed: compileMessage[userMessage]("subscribed", "\nВы подписаны на уведомления пользователя `{{.Username}}`.\n"),
+	userSettings: compileMessage[userMessage]("userSettings", `
+Настройки подписки {{.Username}}
+`),
+	notFoundPage: "Not Found",
+	help: compileMessage[[]telegram.BotCommand]("help", `{{range .}}/{{.Command}} — {{.Description}}
+{{end}}`),
+	helpDescription:        "получить справку",
+	subscribeDescription:   "подписаться на уведомления",
+	unsubscribeDescription: "отписаться от уведомлений",
+	settingsDescription:    "изменение настроек подписки",
+	commentEvent:           "Комментарий",
+	pullReopenedEvent:      "PR переоткрыт",
+	issueReopenedEvent:     "Задача переоткрыта",
+	pullCloseEvent:         "Закрыт PR",
+	issueCloseEvent:        "Закрыта задача",
+	assignEvent:            "Назначен ответственный",
+	reviewRequestedEvent:   "Запрос review",
+	reviewDismissedEvent:   "Ваш review отклонён",
+	reviewPostedEvent:      "Опубликован review",
+	codeCommentEvent:       "Комментарий к коду",
+	pullMergedEvent:        "PR слит",
+	pullClosed:             "PR закрыт",
+	issueClosed:            "Задача закрыта",
+	newPull:                "Новый PR",
+	newIssue:               "Новая задача",
+	notification: compileMessage[notificationMessage]("notification",
+		`{{if .HasComment}}💭{{else}}🔔{{end}} в <a href="{{.RepositoryURL}}">{{.Repository}}</a>{{if .Author}} от <a href="{{.AuthorURL}}">{{.Author}}</a>{{end}}
+<b>{{.Event}}:</b> <a href="{{.IssueURL}}">#{{.IssueNumber}} «{{.IssueTitle}}»</a>{{if .HasComment}}
+
+{{.Comment}}{{end}}`),
+	fileAttachment:   compileMessage[attachmentMessage]("fileAttachment", "(файл ↓ №{{.Number}})"),
+	imageAttachment:  compileMessage[attachmentMessage]("imageAttachment", "(изображение ↓ №{{.Number}})"),
+	truncationMarker: "\n… (обрезано)",
 }

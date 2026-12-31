@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log/slog"
 
 	"github.com/hg/gitea-telegram/internal/telegram"
@@ -40,12 +39,12 @@ func (a *App) changeStopwatch(c *telegram.Context, start bool) error {
 	}
 	change := a.gitea.StopStopwatch
 	failure, logMessage := a.cfg.Messages.stopwatchStopFailed, "could not stop stopwatch"
-	success := a.cfg.Messages.stopwatchStoppedFormat
+	success := a.cfg.Messages.stopwatchStopped
 	nextLabel, nextAction := a.cfg.Messages.beginIssue, actionStartIssue
 	if start {
 		change = a.gitea.StartStopwatch
 		failure, logMessage = a.cfg.Messages.stopwatchStartFailed, "could not start stopwatch"
-		success = a.cfg.Messages.stopwatchStartedFormat
+		success = a.cfg.Messages.stopwatchStarted
 		nextLabel, nextAction = a.cfg.Messages.stopIssue, actionStopIssue
 	}
 	if err := change(c.Ctx, user.TokenStr(), issue.OwnerName, issue.Project, issue.Index); err != nil {
@@ -53,7 +52,7 @@ func (a *App) changeStopwatch(c *telegram.Context, start bool) error {
 		_, err := c.Reply(failure, nil)
 		return err
 	}
-	_, err = c.Reply(fmt.Sprintf(success, issue.Name), &telegram.SendMessageExtra{
+	_, err = c.Reply(success(issueMessage{Title: issue.Name}), &telegram.SendMessageExtra{
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
 			{issueButton(nextLabel, nextAction, userID, issueID)},
 		}),
@@ -78,7 +77,7 @@ func (a *App) unsubscribeIssue(c *telegram.Context) error {
 	}
 
 	replySuccess := func() error {
-		_, err := c.Reply(fmt.Sprintf(a.cfg.Messages.issueUnsubbedFormat, issue.Name), nil)
+		_, err := c.Reply(a.cfg.Messages.issueUnsubbed(issueMessage{Title: issue.Name}), nil)
 		return err
 	}
 

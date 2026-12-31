@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,8 +22,8 @@ func TestOAuthSubscription(t *testing.T) {
 		mintToken    bool
 		notification string
 	}{
-		{"subscribe", false, []string{"alice"}, true, fmt.Sprintf(russian.subscribedFormat, "Alice")},
-		{"renew token and keep existing settings", true, []string{"alice"}, true, fmt.Sprintf(russian.subscribedFormat, "Alice")},
+		{"subscribe", false, []string{"alice"}, true, "\nВы подписаны на уведомления пользователя `Alice`.\n"},
+		{"renew token and keep existing settings", true, []string{"alice"}, true, "\nВы подписаны на уведомления пользователя `Alice`.\n"},
 		{"reject user outside allowlist", false, []string{"bob"}, false, russian.userNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

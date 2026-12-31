@@ -48,7 +48,7 @@ func (a *App) subscribeUser(ctx context.Context, authToken string, chatID int64)
 		return err
 	}
 
-	_, err = a.bot.SendMessage(ctx, chatID, fmt.Sprintf(a.cfg.Messages.subscribedFormat, username), &telegram.SendMessageExtra{ParseMode: "Markdown"})
+	_, err = a.bot.SendMessage(ctx, chatID, a.cfg.Messages.subscribed(userMessage{Username: username}), &telegram.SendMessageExtra{ParseMode: "Markdown"})
 	return err
 }
 
@@ -90,7 +90,8 @@ func (a *App) unsubscribeUser(c *telegram.Context) error {
 }
 
 func (a *App) startSubscription(c *telegram.Context) error {
-	_, err := c.Reply(fmt.Sprintf(a.cfg.Messages.loginOAuthFormat, a.cfg.OAuthStartURL, c.Chat.ID), &telegram.SendMessageExtra{
+	startURL := fmt.Sprintf("%s/%d", a.cfg.OAuthStartURL, c.Chat.ID)
+	_, err := c.Reply(a.cfg.Messages.loginOAuth(linkMessage{URL: startURL}), &telegram.SendMessageExtra{
 		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		ParseMode:          "Markdown",
 	})
@@ -172,7 +173,7 @@ func (a *App) subscriptionSettings(c *telegram.Context, userID int64) error {
 		_, err := c.Reply(a.cfg.Messages.userNotFound, nil)
 		return err
 	}
-	_, err = c.Reply(fmt.Sprintf(a.cfg.Messages.userSettingsFormat, user.Name), &telegram.SendMessageExtra{
+	_, err = c.Reply(a.cfg.Messages.userSettings(userMessage{Username: user.Name}), &telegram.SendMessageExtra{
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
 			{callbackButton(a.cfg.Messages.timeOffNotifications, fmt.Sprintf("%s %d %s", actionToggle, userID, settingNotifyAlways))},
 		}),

@@ -60,7 +60,7 @@ func (a *App) editComment(c *telegram.Context) error {
 		_, err := c.Reply(a.cfg.Messages.requestFailed, nil)
 		return err
 	}
-	_, err = c.Reply(fmt.Sprintf(a.cfg.Messages.commentEditedFormat, resp.HTMLURL), &telegram.SendMessageExtra{
+	_, err = c.Reply(a.cfg.Messages.commentEdited(linkMessage{URL: resp.HTMLURL}), &telegram.SendMessageExtra{
 		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		ParseMode:          "Markdown",
 		ReplyParameters:    &telegram.ReplyParameters{MessageID: editedMsgID, AllowSendingWithoutReply: boolPtr(true)},
@@ -96,7 +96,7 @@ func (a *App) postComment(c *telegram.Context) error {
 	}
 	if resp.HTMLURL == "" {
 		issueURL := fmt.Sprintf("%s%s/issues/%d", a.cfg.GiteaURL, issue.Slug, issue.IssueIndex)
-		_, err := c.ReplyWithMarkdown(fmt.Sprintf(a.cfg.Messages.commentUnexpectedResponseFormat, issueURL))
+		_, err := c.ReplyWithMarkdown(a.cfg.Messages.commentUnexpectedResponse(linkMessage{URL: issueURL}))
 		return err
 	}
 
@@ -107,7 +107,8 @@ func (a *App) postComment(c *telegram.Context) error {
 			{callbackButton(a.cfg.Messages.deleteComment, fmt.Sprintf("%s %d", actionDeleteComment, resp.ID))},
 		}),
 	}
-	reply, err := c.Reply(a.cfg.Messages.commentSaved(resp.HTMLURL, nil), &telegram.SendMessageExtra{
+	message := postedCommentMessage{URL: resp.HTMLURL}
+	reply, err := c.Reply(a.cfg.Messages.commentSaved(message), &telegram.SendMessageExtra{
 		LinkPreviewOptions: extra.LinkPreviewOptions,
 		ParseMode:          extra.ParseMode,
 		ReplyMarkup:        extra.ReplyMarkup,
@@ -136,11 +137,11 @@ func (a *App) postComment(c *telegram.Context) error {
 			return err
 		}
 		if len(receivers) > 0 {
-			nicks := make([]string, len(receivers))
+			message.Recipients = make([]string, len(receivers))
 			for j, r := range receivers {
-				nicks[j] = r.UserName
+				message.Recipients[j] = r.UserName
 			}
-			_, err := c.Bot.EditMessageText(c.Ctx, reply.Chat.ID, reply.MessageID, a.cfg.Messages.commentSaved(resp.HTMLURL, nicks), extra)
+			_, err := c.Bot.EditMessageText(c.Ctx, reply.Chat.ID, reply.MessageID, a.cfg.Messages.commentSaved(message), extra)
 			return err
 		}
 	}

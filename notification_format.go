@@ -72,39 +72,36 @@ func (m *messageCatalog) notificationType(nt *store.Notification) string {
 	}
 }
 
-func (m *messageCatalog) notificationHeader(nt *store.Notification, giteaURL, repoURL string) string {
-	issueURL := repoURL + "/issues/" + fmt.Sprint(nt.IssueIndex)
-
-	repo := `<a href="` + telegramhtml.EscapeAttribute(repoURL) + `">` + telegramhtml.EscapeText(nt.RepoName) + `</a>`
-	authorPart := ""
-	if author := derefStr(nt.AuthorName); author != "" {
-		link := `<a href="` + telegramhtml.EscapeAttribute(giteaURL+author) + `">` + telegramhtml.EscapeText(author) + `</a>`
-		authorPart = fmt.Sprintf(m.notificationAuthorFormat, link)
-	}
-	issueLabel := fmt.Sprintf(m.notificationIssueFormat, nt.IssueIndex, telegramhtml.EscapeText(nt.IssueName))
-	issue := `<a href="` + telegramhtml.EscapeAttribute(issueURL) + `">` + issueLabel + `</a>`
-
-	return fmt.Sprintf(m.notificationHeaderFormat, repo, authorPart, telegramhtml.EscapeText(m.notificationType(nt)), issue)
-}
-
 func (m *messageCatalog) formatNotification(nt *store.Notification, giteaURL string) formattedMessage {
 	repoURL := giteaURL + nt.RepoName
-	header := m.notificationHeader(nt, giteaURL, repoURL)
-
-	if nt.CommentText == nil || *nt.CommentText == "" {
-		return formattedMessage{Text: fmt.Sprintf("🔔 %s", header)}
+	data := notificationMessage{
+		Repository:    telegramhtml.EscapeText(nt.RepoName),
+		RepositoryURL: telegramhtml.EscapeAttribute(repoURL),
+		IssueTitle:    telegramhtml.EscapeText(nt.IssueName),
+		IssueURL:      telegramhtml.EscapeAttribute(fmt.Sprintf("%s/issues/%d", repoURL, nt.IssueIndex)),
+		IssueNumber:   nt.IssueIndex,
+		Event:         telegramhtml.EscapeText(m.notificationType(nt)),
+	}
+	if author := derefStr(nt.AuthorName); author != "" {
+		data.Author = telegramhtml.EscapeText(author)
+		data.AuthorURL = telegramhtml.EscapeAttribute(giteaURL + author)
 	}
 
+	comment := derefStr(nt.CommentText)
+	if comment == "" {
+		return formattedMessage{Text: m.notification(data)}
+	}
 	// Extract attachments before converting the rest of the
 	// comment: current Gitea writes relative destinations such as
 	// `![image.png](attachments/<uuid>)` and
 	// `[file.xlsx](attachments/<uuid>)`, older ones absolute
 	// `/attachments/<uuid>` paths.
-	replaced, attachments := m.replaceAttachments(*nt.CommentText, repoURL)
+	replaced, attachments := m.replaceAttachments(comment, repoURL)
 
-	comment := telegramhtml.Render(replaced)
+	data.HasComment = true
+	data.Comment = telegramhtml.Render(replaced)
 	return formattedMessage{
-		Text:        fmt.Sprintf("💭 %s\n\n%s", header, comment),
+		Text:        m.notification(data),
 		Attachments: attachments,
 	}
 }
@@ -140,12 +137,12 @@ func (m *messageCatalog) replaceAttachments(text, repoURL string) (string, []Att
 			Filename: filename,
 			Image:    image,
 		})
-		format := m.fileAttachmentFormat
+		render := m.fileAttachment
 		if image {
-			format = m.imageAttachmentFormat
+			render = m.imageAttachment
 		}
 		b.WriteString(text[last:loc[0]])
-		fmt.Fprintf(&b, format, len(attachments))
+		b.WriteString(render(attachmentMessage{Number: len(attachments)}))
 		last = loc[1]
 	}
 	b.WriteString(text[last:])

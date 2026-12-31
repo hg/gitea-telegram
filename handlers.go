@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
-	"strings"
 
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
@@ -41,11 +40,7 @@ func (a *App) getHelp(c *telegram.Context) error {
 	if err != nil {
 		return err
 	}
-	var b strings.Builder
-	for _, cmd := range commands {
-		fmt.Fprintf(&b, a.cfg.Messages.helpCommandFormat, cmd.Command, cmd.Description)
-	}
-	_, err = c.Reply(b.String(), nil)
+	_, err = c.Reply(a.cfg.Messages.help(commands), nil)
 	return err
 }
 
