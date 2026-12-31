@@ -5,15 +5,22 @@ type Chat struct {
 	Type string `json:"type,omitempty"`
 }
 
+type User struct {
+	ID           int64  `json:"id"`
+	LanguageCode string `json:"language_code,omitempty"`
+}
+
 type Message struct {
 	MessageID      int64    `json:"message_id"`
 	Chat           Chat     `json:"chat"`
+	From           *User    `json:"from,omitempty"`
 	Text           *string  `json:"text,omitempty"`
 	ReplyToMessage *Message `json:"reply_to_message,omitempty"`
 }
 
 type CallbackQuery struct {
 	ID      string   `json:"id"`
+	From    *User    `json:"from,omitempty"`
 	Data    *string  `json:"data,omitempty"`
 	Message *Message `json:"message,omitempty"`
 }

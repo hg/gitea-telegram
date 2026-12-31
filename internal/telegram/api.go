@@ -40,6 +40,7 @@ type Bot struct {
 	actions        []actionRegistration
 	textHandlers   []TextHandler
 	editedHandlers []EditedMessageHandler
+	beforeDispatch func(*Context)
 	errorHandler   ErrorHandler
 	offset         int64
 }
@@ -150,14 +151,21 @@ func (b *Bot) GetUpdates(ctx context.Context, params map[string]any) ([]Update, 
 	return updates, nil
 }
 
-func (b *Bot) SetMyCommands(ctx context.Context, commands []BotCommand) error {
+func (b *Bot) SetMyCommands(ctx context.Context, commands []BotCommand, language string) error {
+	params := struct {
+		Commands []BotCommand `json:"commands"`
+		Language string       `json:"language_code,omitempty"`
+	}{Commands: commands, Language: language}
 	var ok bool
-	return b.callAPI(ctx, "setMyCommands", map[string]any{"commands": commands}, &ok)
+	return b.callAPI(ctx, "setMyCommands", params, &ok)
 }
 
-func (b *Bot) GetMyCommands(ctx context.Context) ([]BotCommand, error) {
+func (b *Bot) GetMyCommands(ctx context.Context, language string) ([]BotCommand, error) {
+	params := struct {
+		Language string `json:"language_code,omitempty"`
+	}{Language: language}
 	var commands []BotCommand
-	if err := b.callAPI(ctx, "getMyCommands", map[string]bool{}, &commands); err != nil {
+	if err := b.callAPI(ctx, "getMyCommands", params, &commands); err != nil {
 		return nil, err
 	}
 	return commands, nil

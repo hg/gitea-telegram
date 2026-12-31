@@ -3,15 +3,18 @@ package localization
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
-// A catalog contains the user-facing copy for one deployment language.
+// A catalog contains the user-facing copy for one language.
 // Command names and callback payloads are independent of the language.
 type Catalog struct {
+	language                     string
 	GiteaCodeEmpty               string
 	InvalidChatID                string
 	GiteaAuthFailed              string
@@ -120,15 +123,32 @@ func compileMessage[T any](name, body string) messageTemplate[T] {
 	}
 }
 
-// Load selects a catalog by language code. An empty code selects the default.
+// Load selects a read-only catalog by language code. An empty code selects the default.
 func Load(language string) (*Catalog, error) {
-	switch strings.ToLower(strings.TrimSpace(language)) {
-	case "", "ru":
-		catalog := russian
-		return &catalog, nil
-	default:
+	language = strings.ToLower(strings.TrimSpace(language))
+	if language == "" {
+		language = "ru"
+	}
+	catalog := catalogs[language]
+	if catalog == nil {
 		return nil, fmt.Errorf("unsupported language %q", language)
 	}
+	return catalog, nil
+}
+
+var catalogs = map[string]*Catalog{"ru": &russian, "en": &english}
+
+func Languages() []string { return slices.Sorted(maps.Keys(catalogs)) }
+
+func (m *Catalog) Language() string { return m.language }
+
+// ForProfile selects by the primary subtag of Telegram's IETF language code.
+func ForProfile(code string, fallback *Catalog) *Catalog {
+	language, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(code)), "-")
+	if catalog := catalogs[language]; catalog != nil {
+		return catalog
+	}
+	return fallback
 }
 
 func (m *Catalog) LoginOAuth(url string) string {

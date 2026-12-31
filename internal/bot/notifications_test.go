@@ -163,6 +163,53 @@ func TestPollDeliveryFailures(t *testing.T) {
 	}
 }
 
+func TestPollLocalizesNotificationsPerChat(t *testing.T) {
+	app, fake, gitea := newTestApp(t, []string{"alice"}, func(call testkit.TelegramCall) testkit.TelegramReply {
+		if call.Method == "sendMessage" {
+			return testkit.MessageResult(1000 + int64(call.Params["chat_id"].(float64)))
+		}
+		return testkit.TelegramOK()(call)
+	}, func(testkit.GiteaRequest) testkit.GiteaReply {
+		return testkit.GiteaReply{ContentType: "text/plain", Body: "attachment bytes"}
+	})
+	seedNotification(t, app.pool, "Please review. [notes.txt](attachments/11111111-1111-1111-1111-111111111111)")
+	testkit.Exec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 101)`)
+
+	update := testkit.TextUpdate("/subscribe", 1)
+	update.Message.Chat.ID = 101
+	update.Message.From = &tg.User{ID: 101, LanguageCode: "en-US"}
+	app.bot.HandleUpdate(t.Context(), update)
+	app.processNotifications(t.Context())
+
+	sends := methodCalls(fake, "sendMessage")
+	if len(sends) != 3 {
+		t.Fatalf("want the subscription instructions and two notifications, got %v", sends)
+	}
+	for _, send := range sends[1:] {
+		chatID := send.Params["chat_id"]
+		text, _ := send.Params["text"].(string)
+		markup, _ := json.Marshal(send.Params["reply_markup"])
+		switch chatID {
+		case float64(100):
+			if !strings.Contains(text, "<b>Комментарий:</b>") || !strings.Contains(text, "(файл ↓ №1)") ||
+				!strings.Contains(string(markup), "Начать таймер") {
+				t.Errorf("Russian notification: text=%q markup=%s", text, markup)
+			}
+		case float64(101):
+			if !strings.Contains(text, "<b>Comment:</b>") || !strings.Contains(text, "(file ↓ #1)") ||
+				!strings.Contains(string(markup), "Start timer") {
+				t.Errorf("English notification: text=%q markup=%s", text, markup)
+			}
+		default:
+			t.Errorf("unexpected notification chat %v", chatID)
+		}
+	}
+	if len(gitea.Calls()) != 1 || len(methodCalls(fake, "sendDocument")) != 2 {
+		t.Errorf("want one download shared by two deliveries: Gitea=%v, Telegram=%v", gitea.Calls(), fake.Calls())
+	}
+	assertNotificationStatus(t, app.pool, 1, store.NotificationRead)
+}
+
 func TestPollDoesNotResendWhenSavingDeliveredMessageFails(t *testing.T) {
 	app, telegram, _ := newTestApp(t, []string{"alice"}, testkit.TelegramOK(), nil)
 	seedNotification(t, app.pool, "test comment")

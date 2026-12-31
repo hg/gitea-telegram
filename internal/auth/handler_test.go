@@ -26,7 +26,7 @@ func TestOAuthRejectsInvalidRequestsBeforeExchange(t *testing.T) {
 	handler := NewHandler(cfg, messages, gitea.NewClient(cfg.GiteaURL, "svc-token"), func(context.Context, string, int64) error {
 		t.Error("invalid request tried to subscribe a user")
 		return nil
-	})
+	}, func(int64) *localization.Catalog { return messages })
 	expired := manualState(1, time.Now().Add(-time.Hour).Unix(), cfg.StateSecret)
 	for _, tc := range []struct {
 		name, path string

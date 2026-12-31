@@ -2,6 +2,7 @@
 package bot
 
 import (
+	"sync"
 	"time"
 
 	"github.com/hg/gitea-telegram/internal/gitea"
@@ -26,10 +27,20 @@ type Bot struct {
 	bot     *telegram.Bot
 	gitea   *gitea.Client
 	timeOff *timeoff.Schedule
+
+	languagesMu   sync.RWMutex
+	chatLanguages map[int64]*localization.Catalog
 }
 
 func New(cfg Config, db *store.Store, telegramBot *telegram.Bot, giteaClient *gitea.Client, schedule *timeoff.Schedule) *Bot {
-	b := &Bot{cfg: cfg, store: db, bot: telegramBot, gitea: giteaClient, timeOff: schedule}
+	b := &Bot{
+		cfg:           cfg,
+		store:         db,
+		bot:           telegramBot,
+		gitea:         giteaClient,
+		timeOff:       schedule,
+		chatLanguages: make(map[int64]*localization.Catalog),
+	}
 	b.registerHandlers()
 	return b
 }

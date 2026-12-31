@@ -22,8 +22,10 @@ English version is [below](#english).
   нужной функциональности, а переделывать хорошо работающий пять лет бот у меня
   нет желания.
 - Поддерживается только Gitea/Forgejo поверх PostgreSQL.
-- Сообщения вынесены в каталог переводов; пока доступен только русский язык
-  (`BOT_LANGUAGE=ru`, значение по умолчанию).
+- Бот отвечает на русском или английском, ориентируясь на язык профиля в
+  Telegram. Для личных чатов он запоминает язык до перезапуска. Если язык
+  неизвестен или не поддерживается, используется `BOT_LANGUAGE` (по умолчанию
+  `ru`).
 
 ## Установка
 
@@ -210,10 +212,11 @@ Google Calendar key is configured.
   notification status, token ownership, and issue watches). Setup
   therefore needs database permissions and several tokens/secrets — see
   Installation.
-- Only Russian is bundled (`BOT_LANGUAGE=ru`, the default). The catalog in
-  [`internal/localization/ru.go`](internal/localization/ru.go) uses
-  whole-message templates with named fields such as `{{.IssueTitle}}`.
-  Translations can reorder fields and move optional clauses within the message.
+- The bot supports Russian and English and follows the sender's Telegram
+  profile language. It remembers the latest language it saw in each private
+  chat for notifications and sign-up until the bot restarts. Unknown and
+  unsupported languages, and notifications sent to group chats, use
+  `BOT_LANGUAGE` (`ru` by default; `en` is also supported).
 
 ## Installation
 

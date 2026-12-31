@@ -66,7 +66,7 @@ func run() error {
 			ClientSecret: cfg.OAuthClientSecret,
 			StateSecret:  cfg.OAuthStateSecret,
 			RedirectURL:  cfg.OAuthRedirectURL,
-		}, cfg.Messages, giteaClient, app.SubscribeUser),
+		}, cfg.Messages, giteaClient, app.SubscribeUser, app.ChatMessages),
 	}
 	authErr := make(chan error, 1)
 	go func() {
@@ -94,9 +94,7 @@ func run() error {
 		launchErr <- nil
 	}()
 
-	if err := telegramBot.SetMyCommands(ctx, app.Commands()); err != nil {
-		slog.Error("could not set bot commands", "error", err)
-	}
+	app.RegisterCommands(ctx)
 
 	go app.PollNotifications(ctx)
 

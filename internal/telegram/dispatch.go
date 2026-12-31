@@ -14,6 +14,7 @@ type Context struct {
 	Ctx           context.Context
 	Update        Update
 	Chat          *Chat
+	From          *User
 	Message       *Message
 	CallbackQuery *CallbackQuery
 	Match         []string
@@ -108,14 +109,25 @@ func (b *Bot) OnError(handler ErrorHandler) *Bot {
 	return b
 }
 
+func (b *Bot) BeforeDispatch(handler func(*Context)) {
+	b.beforeDispatch = handler
+}
+
 func (b *Bot) createContext(ctx context.Context, update Update) *Context {
 	var chat *Chat
-	if update.Message != nil {
-		chat = &update.Message.Chat
-	} else if update.EditedMessage != nil {
+	var from *User
+	switch {
+	case update.CallbackQuery != nil:
+		from = update.CallbackQuery.From
+		if update.CallbackQuery.Message != nil {
+			chat = &update.CallbackQuery.Message.Chat
+		}
+	case update.EditedMessage != nil:
 		chat = &update.EditedMessage.Chat
-	} else if update.CallbackQuery != nil && update.CallbackQuery.Message != nil {
-		chat = &update.CallbackQuery.Message.Chat
+		from = update.EditedMessage.From
+	case update.Message != nil:
+		chat = &update.Message.Chat
+		from = update.Message.From
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -124,6 +136,7 @@ func (b *Bot) createContext(ctx context.Context, update Update) *Context {
 		Ctx:           ctx,
 		Update:        update,
 		Chat:          chat,
+		From:          from,
 		Message:       update.Message,
 		CallbackQuery: update.CallbackQuery,
 		Bot:           b,
@@ -191,6 +204,9 @@ func (b *Bot) HandleUpdate(ctx context.Context, update Update) {
 				err = fmt.Errorf("panic: %v", r)
 			}
 		}()
+		if b.beforeDispatch != nil {
+			b.beforeDispatch(c)
+		}
 		return b.dispatch(c)
 	}()
 	if err != nil {

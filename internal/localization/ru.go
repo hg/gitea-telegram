@@ -3,6 +3,7 @@ package localization
 import "github.com/hg/gitea-telegram/internal/telegram"
 
 var russian = Catalog{
+	language:                     "ru",
 	GiteaCodeEmpty:               "Разрешите приложению доступ к своему аккаунту.",
 	InvalidChatID:                "Получен некорректный ответ.\nПопробуйте ещё раз.",
 	GiteaAuthFailed:              "Не удалось завершить аутентификацию в Gitea.",

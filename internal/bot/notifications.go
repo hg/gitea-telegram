@@ -29,11 +29,12 @@ func notificationExtra(m *localization.Catalog, nt *store.Notification, silent b
 }
 
 func (a *Bot) sendNotification(ctx context.Context, nt *store.Notification, silent bool) {
-	messages := a.cfg.Messages
-	message := notification.Format(messages, nt, a.cfg.GiteaURL)
-	attachments := notification.DownloadAttachments(ctx, a.gitea, message.Attachments)
-	extra := notificationExtra(messages, nt, silent)
-	text := telegramhtml.Truncate(message.Text, 4096, messages.TruncationMarker)
+	type delivery struct {
+		text  string
+		extra *telegram.SendMessageExtra
+	}
+	translations := make(map[*localization.Catalog]delivery)
+	var attachments []notification.DownloadedAttachment
 
 	// Most users have only one subscribed chat, so resending logic
 	// stays simple: if delivery succeeded to at least one chat, the
@@ -41,7 +42,21 @@ func (a *Bot) sendNotification(ctx context.Context, nt *store.Notification, sile
 	sent := false
 
 	for _, chatID := range nt.ChatIDs {
-		if a.deliverToChat(ctx, nt.ID, chatID, text, extra, attachments) {
+		messages := a.ChatMessages(chatID)
+		prepared, ok := translations[messages]
+		if !ok {
+			message := notification.Format(messages, nt, a.cfg.GiteaURL)
+			// The same files are attached regardless of language.
+			if len(translations) == 0 {
+				attachments = notification.DownloadAttachments(ctx, a.gitea, message.Attachments)
+			}
+			prepared = delivery{
+				text:  telegramhtml.Truncate(message.Text, 4096, messages.TruncationMarker),
+				extra: notificationExtra(messages, nt, silent),
+			}
+			translations[messages] = prepared
+		}
+		if a.deliverToChat(ctx, nt.ID, chatID, prepared.text, prepared.extra, attachments) {
 			sent = true
 		}
 	}

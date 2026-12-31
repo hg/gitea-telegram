@@ -1,10 +1,12 @@
 package bot
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strconv"
 
+	"github.com/hg/gitea-telegram/internal/localization"
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
@@ -35,22 +37,34 @@ func issueButton(text, action string, userID, issueID int64) telegram.InlineKeyb
 	return callbackButton(text, fmt.Sprintf("%s %d %d", action, userID, issueID))
 }
 
-func (a *Bot) Commands() []telegram.BotCommand {
-	messages := a.cfg.Messages
+func commands(messages *localization.Catalog) []telegram.BotCommand {
 	return []telegram.BotCommand{
-		{Command: "/" + cmdHelp, Description: messages.HelpDescription},
-		{Command: "/" + cmdSubscribe, Description: messages.SubscribeDescription},
-		{Command: "/" + cmdUnsubscribe, Description: messages.UnsubscribeDescription},
-		{Command: "/" + cmdSettings, Description: messages.SettingsDescription},
+		{Command: cmdHelp, Description: messages.HelpDescription},
+		{Command: cmdSubscribe, Description: messages.SubscribeDescription},
+		{Command: cmdUnsubscribe, Description: messages.UnsubscribeDescription},
+		{Command: cmdSettings, Description: messages.SettingsDescription},
+	}
+}
+
+func (a *Bot) RegisterCommands(ctx context.Context) {
+	if err := a.bot.SetMyCommands(ctx, commands(a.cfg.Messages), ""); err != nil {
+		slog.Error("could not set default bot commands", "error", err)
+	}
+	for _, language := range localization.Languages() {
+		messages := localization.ForProfile(language, a.cfg.Messages)
+		if err := a.bot.SetMyCommands(ctx, commands(messages), language); err != nil {
+			slog.Error("could not set bot commands", "language", language, "error", err)
+		}
 	}
 }
 
 func (a *Bot) getHelp(c *telegram.Context) error {
-	commands, err := c.Bot.GetMyCommands(c.Ctx)
+	messages := a.messages(c)
+	commands, err := c.Bot.GetMyCommands(c.Ctx, messages.Language())
 	if err != nil {
 		return err
 	}
-	_, err = c.Reply(a.cfg.Messages.Help(commands), nil)
+	_, err = c.Reply(messages.Help(commands), nil)
 	return err
 }
 
@@ -61,10 +75,11 @@ func parseMatchInt(s string) int64 {
 
 func (a *Bot) registerHandlers() {
 	bot := a.bot
+	bot.BeforeDispatch(a.rememberLanguage)
 
 	bot.OnError(func(c *telegram.Context, orig error) {
 		slog.Error("response handler failed", "error", orig)
-		if _, err := c.Reply(a.cfg.Messages.RequestFailed, nil); err != nil {
+		if _, err := c.Reply(a.messages(c).RequestFailed, nil); err != nil {
 			slog.Error("could not send error notification", "error", err)
 		}
 	})

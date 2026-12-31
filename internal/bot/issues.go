@@ -15,6 +15,7 @@ func (a *Bot) startIssue(c *telegram.Context) error {
 }
 
 func (a *Bot) changeStopwatch(c *telegram.Context, start bool) error {
+	messages := a.messages(c)
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -26,7 +27,7 @@ func (a *Bot) changeStopwatch(c *telegram.Context, start bool) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(a.cfg.Messages.IssueNotFound, nil)
+		_, err := c.Reply(messages.IssueNotFound, nil)
 		return err
 	}
 	user, found, err := a.store.GetUser(c.Ctx, userID)
@@ -34,18 +35,18 @@ func (a *Bot) changeStopwatch(c *telegram.Context, start bool) error {
 		return err
 	}
 	if !found || user.TokenStr() == "" {
-		_, err := c.Reply(a.cfg.Messages.UserNotFound, nil)
+		_, err := c.Reply(messages.UserNotFound, nil)
 		return err
 	}
 	change := a.gitea.StopStopwatch
-	failure, logMessage := a.cfg.Messages.StopwatchStopFailed, "could not stop stopwatch"
-	success := a.cfg.Messages.StopwatchStopped
-	nextLabel, nextAction := a.cfg.Messages.BeginIssue, actionStartIssue
+	failure, logMessage := messages.StopwatchStopFailed, "could not stop stopwatch"
+	success := messages.StopwatchStopped
+	nextLabel, nextAction := messages.BeginIssue, actionStartIssue
 	if start {
 		change = a.gitea.StartStopwatch
-		failure, logMessage = a.cfg.Messages.StopwatchStartFailed, "could not start stopwatch"
-		success = a.cfg.Messages.StopwatchStarted
-		nextLabel, nextAction = a.cfg.Messages.StopIssue, actionStopIssue
+		failure, logMessage = messages.StopwatchStartFailed, "could not start stopwatch"
+		success = messages.StopwatchStarted
+		nextLabel, nextAction = messages.StopIssue, actionStopIssue
 	}
 	if err := change(c.Ctx, user.TokenStr(), issue.OwnerName, issue.Project, issue.Index); err != nil {
 		slog.Error(logMessage, "error", err)
@@ -61,6 +62,7 @@ func (a *Bot) changeStopwatch(c *telegram.Context, start bool) error {
 }
 
 func (a *Bot) unsubscribeIssue(c *telegram.Context) error {
+	messages := a.messages(c)
 	if err := c.AnswerCbQuery(); err != nil {
 		return err
 	}
@@ -72,12 +74,12 @@ func (a *Bot) unsubscribeIssue(c *telegram.Context) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(a.cfg.Messages.IssueNotFound, nil)
+		_, err := c.Reply(messages.IssueNotFound, nil)
 		return err
 	}
 
 	replySuccess := func() error {
-		_, err := c.Reply(a.cfg.Messages.IssueUnsubbed(issue.Name), nil)
+		_, err := c.Reply(messages.IssueUnsubbed(issue.Name), nil)
 		return err
 	}
 
@@ -99,6 +101,6 @@ func (a *Bot) unsubscribeIssue(c *telegram.Context) error {
 	if ok {
 		return replySuccess()
 	}
-	_, err = c.Reply(a.cfg.Messages.UnsubFailed, nil)
+	_, err = c.Reply(messages.UnsubFailed, nil)
 	return err
 }

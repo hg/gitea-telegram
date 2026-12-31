@@ -2,8 +2,6 @@ package bot
 
 import (
 	"encoding/json"
-	"github.com/hg/gitea-telegram/internal/auth"
-	"github.com/hg/gitea-telegram/internal/testkit"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/auth"
+	tg "github.com/hg/gitea-telegram/internal/telegram"
+	"github.com/hg/gitea-telegram/internal/testkit"
 )
 
 func TestOAuthSubscription(t *testing.T) {
@@ -21,11 +23,12 @@ func TestOAuthSubscription(t *testing.T) {
 		existing     bool
 		allowed      []string
 		mintToken    bool
+		language     string
 		notification string
 	}{
-		{"subscribe", false, []string{"alice"}, true, "Вы подписаны на уведомления пользователя `Alice`."},
-		{"renew token and keep existing settings", true, []string{"alice"}, true, "Вы подписаны на уведомления пользователя `Alice`."},
-		{"reject user outside allowlist", false, []string{"bob"}, false, "Пользователь не найден."},
+		{"subscribe in English", false, []string{"alice"}, true, "en-GB", "You're subscribed to notifications for `Alice`."},
+		{"renew token and keep existing settings", true, []string{"alice"}, true, "", "Вы подписаны на уведомления пользователя `Alice`."},
+		{"reject user outside allowlist", false, []string{"bob"}, false, "", "Пользователь не найден."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, telegram, gitea := newTestApp(t, tc.allowed, testkit.TelegramOK(), func(req testkit.GiteaRequest) testkit.GiteaReply {
@@ -51,9 +54,11 @@ func TestOAuthSubscription(t *testing.T) {
 				GiteaURL: app.cfg.GiteaURL, ClientID: "cid", ClientSecret: "csecret", StateSecret: "state-secret",
 				RedirectURL: app.cfg.GiteaURL + auth.LoginPath,
 			}
-			handler := auth.NewHandler(authCfg, app.cfg.Messages, app.gitea, app.SubscribeUser)
+			handler := auth.NewHandler(authCfg, app.cfg.Messages, app.gitea, app.SubscribeUser, app.ChatMessages)
 
-			app.bot.HandleUpdate(t.Context(), testkit.TextUpdate("/subscribe", 1))
+			update := testkit.TextUpdate("/subscribe", 1)
+			update.Message.From = &tg.User{ID: testkit.ChatID, LanguageCode: tc.language}
+			app.bot.HandleUpdate(t.Context(), update)
 			messages := methodCalls(telegram, "sendMessage")
 			startPath := "/telegram-notifications/start/" + strconv.FormatInt(testkit.ChatID, 10)
 			if len(messages) != 1 || messages[0].Params["parse_mode"] != "Markdown" {
@@ -62,6 +67,9 @@ func TestOAuthSubscription(t *testing.T) {
 			text, _ := messages[0].Params["text"].(string)
 			if !strings.Contains(text, "]("+strings.TrimSuffix(app.cfg.GiteaURL, "/")+startPath+")") {
 				t.Fatalf("missing subscription link for chat %d in %q", testkit.ChatID, text)
+			}
+			if tc.language != "" && !strings.HasPrefix(text, "To subscribe to notifications,") {
+				t.Errorf("expected English subscription instructions, got %q", text)
 			}
 			start := httptest.NewRecorder()
 			handler.ServeHTTP(start, httptest.NewRequest(http.MethodGet, startPath, nil))
@@ -75,6 +83,15 @@ func TestOAuthSubscription(t *testing.T) {
 				q.Get("client_id") != "cid" || q.Get("redirect_uri") != authCfg.RedirectURL ||
 				q.Get("response_type") != "code" || q.Get("state") == "" {
 				t.Fatalf("OAuth redirect: status=%d location=%s", start.Code, authorize)
+			}
+
+			if tc.language != "" {
+				denied := httptest.NewRecorder()
+				callback := "/telegram-notifications/login?state=" + url.QueryEscape(q.Get("state"))
+				handler.ServeHTTP(denied, httptest.NewRequest(http.MethodGet, callback, nil))
+				if denied.Code != http.StatusBadRequest || denied.Body.String() != "Allow the app to access your Gitea account." {
+					t.Errorf("OAuth denial: status=%d body=%q", denied.Code, denied.Body)
+				}
 			}
 
 			login := httptest.NewRecorder()

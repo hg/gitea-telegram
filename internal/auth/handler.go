@@ -29,15 +29,16 @@ type Config struct {
 }
 
 type handler struct {
-	cfg       Config
-	messages  *localization.Catalog
-	gitea     *gitea.Client
-	subscribe func(context.Context, string, int64) error
+	cfg          Config
+	messages     *localization.Catalog
+	gitea        *gitea.Client
+	subscribe    func(context.Context, string, int64) error
+	chatMessages func(int64) *localization.Catalog
 }
 
-func NewHandler(cfg Config, messages *localization.Catalog, client *gitea.Client, subscribe func(context.Context, string, int64) error) http.Handler {
+func NewHandler(cfg Config, messages *localization.Catalog, client *gitea.Client, subscribe func(context.Context, string, int64) error, chatMessages func(int64) *localization.Catalog) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/", &handler{cfg: cfg, messages: messages, gitea: client, subscribe: subscribe})
+	mux.Handle("/", &handler{cfg: cfg, messages: messages, gitea: client, subscribe: subscribe, chatMessages: chatMessages})
 	return mux
 }
 
@@ -66,13 +67,21 @@ func (a *handler) start(w http.ResponseWriter, chatIDParam string) {
 func (a *handler) login(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
-	if code == "" || state == "" {
+	if state == "" {
 		sendText(w, http.StatusBadRequest, a.messages.GiteaCodeEmpty)
 		return
 	}
 	chatID, ok := getChatIDFromState(state, a.cfg.StateSecret, time.Now())
-	if !ok {
+	if !ok && code != "" {
 		sendText(w, http.StatusBadRequest, a.messages.InvalidChatID)
+		return
+	}
+	messages := a.messages
+	if ok {
+		messages = a.chatMessages(chatID)
+	}
+	if code == "" {
+		sendText(w, http.StatusBadRequest, messages.GiteaCodeEmpty)
 		return
 	}
 	resp, err := a.gitea.OAuthToken(r.Context(), gitea.OAuthTokenRequest{
@@ -84,16 +93,16 @@ func (a *handler) login(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Error("could not exchange oauth code for token", "error", err)
-		sendText(w, http.StatusInternalServerError, a.messages.GiteaAuthFailed)
+		sendText(w, http.StatusInternalServerError, messages.GiteaAuthFailed)
 		return
 	}
 	if resp.AccessToken == "" {
-		sendText(w, http.StatusInternalServerError, a.messages.GiteaAuthFailed)
+		sendText(w, http.StatusInternalServerError, messages.GiteaAuthFailed)
 		return
 	}
 	if err := a.subscribe(r.Context(), resp.AccessToken, chatID); err != nil {
 		slog.Error("could not subscribe user", "error", err)
-		sendText(w, http.StatusInternalServerError, a.messages.RequestFailed)
+		sendText(w, http.StatusInternalServerError, messages.RequestFailed)
 		return
 	}
 	w.Header().Set("Location", a.cfg.GiteaURL)

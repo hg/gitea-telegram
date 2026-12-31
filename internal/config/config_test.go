@@ -79,15 +79,15 @@ func TestLoadConfigMessageLanguage(t *testing.T) {
 	t.Setenv("GITEA_URL", "https://gitea.test/")
 	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
-	t.Setenv("BOT_LANGUAGE", "ru")
+	t.Setenv("BOT_LANGUAGE", "en")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Messages.HelpDescription; got != "получить справку" {
-		t.Errorf("Russian help description = %q", got)
+	if got := cfg.Messages.HelpDescription; got != "Show help" {
+		t.Errorf("English help description = %q", got)
 	}
-	t.Setenv("BOT_LANGUAGE", "en")
+	t.Setenv("BOT_LANGUAGE", "de")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "BOT_LANGUAGE") {
 		t.Fatalf("error = %v, want unsupported language rejection", err)
 	}
