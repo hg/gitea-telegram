@@ -1,18 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"github.com/hg/gitea-telegram/internal/testkit"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 
-	"github.com/hg/gitea-telegram/internal/telegram"
+	"github.com/hg/gitea-telegram/internal/testkit"
 )
 
 func TestMain(m *testing.M) { testkit.RunPostgresTests(m) }
@@ -50,40 +46,12 @@ func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
 
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
-	telegram := testkit.NewTelegram(func(call testkit.TelegramCall) testkit.TelegramReply {
-		switch call.Method {
-		case "getMe":
-			return testkit.TelegramReply{Result: map[string]any{"id": 1, "username": "test_bot"}}
-		case "setMyCommands", "deleteWebhook":
-			return testkit.TelegramReply{Result: true}
-		case "getUpdates":
-			return testkit.TelegramReply{Result: []telegram.Update{}}
-		default:
-			t.Errorf("unexpected Telegram request: %s", call.URL)
-			return testkit.TelegramReply{Code: 400}
-		}
-	})
 	http.DefaultTransport = testkit.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		defer req.Body.Close()
-		if req.URL.Host != "api.telegram.org" || !strings.HasPrefix(req.URL.Path, "/botTESTTOKEN/") {
-			return nil, errors.New("unexpected HTTP endpoint")
+		if req.Body != nil {
+			_ = req.Body.Close()
 		}
-		if strings.HasSuffix(req.URL.Path, "/getUpdates") {
-			var params map[string]any
-			if err := json.NewDecoder(req.Body).Decode(&params); err != nil {
-				return nil, err
-			}
-			if params["limit"] == nil {
-				<-req.Context().Done()
-				return nil, req.Context().Err()
-			}
-			result := httptest.NewRecorder()
-			_, _ = result.WriteString(`{"ok":true,"result":[]}`)
-			return result.Result(), nil
-		}
-		result := httptest.NewRecorder()
-		telegram.ServeHTTP(result, req)
-		return result.Result(), nil
+		t.Errorf("unexpected startup HTTP request: %s", req.URL.Host)
+		return nil, errors.New("startup should fail before making HTTP requests")
 	})
 
 	if err := run(); !errors.Is(err, syscall.EADDRINUSE) {

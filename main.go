@@ -10,8 +10,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -68,13 +70,22 @@ func run() error {
 			RedirectURL:  cfg.OAuthRedirectURL,
 		}, cfg.Messages, giteaClient, app.SubscribeUser, app.ChatMessages),
 	}
-	authErr := make(chan error, 1)
+	// Bind before starting any workers so a port conflict fails startup directly.
+	listener, err := net.Listen("tcp", authServer.Addr)
+	if err != nil {
+		return fmt.Errorf("could not listen for auth requests: %w", err)
+	}
+	authDone := make(chan error, 1)
 	go func() {
-		if err := authServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		err := authServer.Serve(listener)
+		if err == http.ErrServerClosed {
+			err = nil
+		}
+		if err != nil {
 			slog.Error("auth server failed", "error", err)
-			authErr <- err
 			stop()
 		}
+		authDone <- err
 	}()
 
 	schedule.LoadAndRefresh(ctx)
@@ -83,48 +94,31 @@ func run() error {
 	// it here would prevent the notification loop below from ever
 	// starting. Fire and forget, but fail loudly on launch errors
 	// (e.g. an invalid token or a polling conflict).
-	launchErr := make(chan error, 1)
+	telegramDone := make(chan error, 1)
 	go func() {
-		if err := telegramBot.Launch(ctx); err != nil {
-			slog.Error("could not launch telegram bot", "error", err)
-			launchErr <- err
-			stop()
-			return
+		err := telegramBot.Launch(ctx)
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			err = nil
 		}
-		launchErr <- nil
+		if err != nil {
+			slog.Error("could not launch telegram bot", "error", err)
+		}
+		stop()
+		telegramDone <- err
 	}()
 
 	app.RegisterCommands(ctx)
 
-	go app.PollNotifications(ctx)
+	notificationsDone := make(chan struct{})
+	go func() {
+		defer close(notificationsDone)
+		app.PollNotifications(ctx)
+	}()
 
 	slog.Info("application started")
 
-	var fatalErr error
-	select {
-	case err := <-launchErr:
-		fatalErr = err
-	case err := <-authErr:
-		fatalErr = err
-		stop()
-		// Wait for the poll goroutine (offset sync, in-flight handlers).
-		<-launchErr
-	case <-ctx.Done():
-		// Signal, or a fatal path that called stop(): wait for the
-		// poll goroutine to finish (offset-sync defer, in-flight
-		// handlers) before shutting down, and surface any fatal
-		// launch/auth error that raced with the signal.
-		if err := <-launchErr; err != nil {
-			fatalErr = err
-		}
-		select {
-		case err := <-authErr:
-			if fatalErr == nil {
-				fatalErr = err
-			}
-		default:
-		}
-	}
+	// Launch returns after polling and in-flight handlers have stopped.
+	telegramErr := <-telegramDone
 
 	slog.Info("stopping auth server")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -132,8 +126,13 @@ func run() error {
 	if err := authServer.Shutdown(shutdownCtx); err != nil {
 		slog.Error("could not shut down auth server", "error", err)
 	}
+	authErr := <-authDone
+	<-notificationsDone
 	slog.Info("stopping pg pool")
-	return fatalErr
+	if authErr != nil {
+		return authErr
+	}
+	return telegramErr
 }
 
 func main() {
