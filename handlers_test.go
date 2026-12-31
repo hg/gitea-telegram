@@ -132,7 +132,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 		t.Errorf("comment confirmations = %q", texts)
 	}
 	edits = methodCalls(telegram, "editMessageText")
-	if len(edits) != 2 || edits[1].Params["text"] != russian.commentDeleted {
+	if len(edits) != 2 || edits[1].Params["text"] != "Комментарий удалён." {
 		t.Errorf("comment deletion confirmation = %+v", edits)
 	}
 }
@@ -143,7 +143,7 @@ func TestReplyDoesNotPostWithoutNotificationMapping(t *testing.T) {
 	update.Message.ReplyToMessage = &tg.Message{MessageID: 999}
 	app.bot.HandleUpdate(t.Context(), update)
 
-	if texts := sendTexts(telegram); !slices.Equal(texts, []string{russian.commentRequirementsNotFound}) {
+	if texts := sendTexts(telegram); !slices.Equal(texts, []string{"На это сообщение нельзя ответить."}) {
 		t.Errorf("replies = %q", texts)
 	}
 	if calls := gitea.snapshot(); len(calls) != 0 {
@@ -251,7 +251,7 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 
 	app.bot.HandleUpdate(t.Context(), textUpdate("/settings", 1))
 	settings := methodCalls(telegram, "sendMessage")
-	if len(settings) != 1 || settings[0].Params["text"] != russian.chooseSubscription {
+	if len(settings) != 1 || settings[0].Params["text"] != "Выберите подписку." {
 		t.Fatalf("settings menu = %+v", settings)
 	}
 	assertCallbackButtons(t, settings[0], "settings-user 1", "settings-user 2")
@@ -283,8 +283,9 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 
 	app.bot.HandleUpdate(t.Context(), textUpdate("/unsubscribe", 2))
 	menu := methodCalls(telegram, "sendMessage")
-	if len(menu) != 5 || menu[2].Params["text"] != russian.timeOffNotificationsDisabled ||
-		menu[3].Params["text"] != russian.timeOffNotificationsEnabled || menu[4].Params["text"] != russian.chooseUserToUnsub {
+	if len(menu) != 5 || menu[2].Params["text"] != "Вы больше не будете получать уведомления в нерабочее время." ||
+		menu[3].Params["text"] != "Вы подписались на получение уведомлений в нерабочее время." ||
+		menu[4].Params["text"] != "Выберите пользователя, от которого желаете отписаться." {
 		t.Fatalf("toggle confirmation and unsubscribe menu = %+v", menu)
 	}
 	assertCallbackButtons(t, menu[4], "unsubUser 1", "unsubUser 2")

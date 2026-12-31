@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/hg/gitea-telegram/internal/localization"
 	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegramhtml"
 )
@@ -28,59 +29,59 @@ type formattedMessage struct {
 	Attachments []AttachmentRef
 }
 
-func (m *messageCatalog) notificationType(nt *store.Notification) string {
+func notificationType(m *localization.Catalog, nt *store.Notification) string {
 	var ct int32 = -1
 	if nt.CommentType != nil {
 		ct = *nt.CommentType
 	}
 	switch ct {
 	case store.CommentTypeComment:
-		return m.commentEvent
+		return m.CommentEvent
 	case store.CommentTypeReopen:
 		if nt.IsPull {
-			return m.pullReopenedEvent
+			return m.PullReopenedEvent
 		}
-		return m.issueReopenedEvent
+		return m.IssueReopenedEvent
 	case store.CommentTypeClose:
 		if nt.IsPull {
-			return m.pullCloseEvent
+			return m.PullCloseEvent
 		}
-		return m.issueCloseEvent
+		return m.IssueCloseEvent
 	case store.CommentTypeAssignees:
-		return m.assignEvent
+		return m.AssignEvent
 	case store.CommentTypeReviewRequest:
-		return m.reviewRequestedEvent
+		return m.ReviewRequestedEvent
 	case store.CommentTypeDismissReview:
-		return m.reviewDismissedEvent
+		return m.ReviewDismissedEvent
 	case store.CommentTypeReview:
-		return m.reviewPostedEvent
+		return m.ReviewPostedEvent
 	case store.CommentTypeCode:
-		return m.codeCommentEvent
+		return m.CodeCommentEvent
 	case store.CommentTypeMergePull:
-		return m.pullMergedEvent
+		return m.PullMergedEvent
 	default:
 		if nt.IssueClosed {
 			if nt.IsPull {
-				return m.pullClosed
+				return m.PullClosed
 			}
-			return m.issueClosed
+			return m.IssueClosed
 		}
 		if nt.IsPull {
-			return m.newPull
+			return m.NewPull
 		}
-		return m.newIssue
+		return m.NewIssue
 	}
 }
 
-func (m *messageCatalog) formatNotification(nt *store.Notification, giteaURL string) formattedMessage {
+func formatNotification(m *localization.Catalog, nt *store.Notification, giteaURL string) formattedMessage {
 	repoURL := giteaURL + nt.RepoName
-	data := notificationMessage{
+	data := localization.Notification{
 		Repository:    telegramhtml.EscapeText(nt.RepoName),
 		RepositoryURL: telegramhtml.EscapeAttribute(repoURL),
 		IssueTitle:    telegramhtml.EscapeText(nt.IssueName),
 		IssueURL:      telegramhtml.EscapeAttribute(fmt.Sprintf("%s/issues/%d", repoURL, nt.IssueIndex)),
 		IssueNumber:   nt.IssueIndex,
-		Event:         telegramhtml.EscapeText(m.notificationType(nt)),
+		Event:         telegramhtml.EscapeText(notificationType(m, nt)),
 	}
 	if author := derefStr(nt.AuthorName); author != "" {
 		data.Author = telegramhtml.EscapeText(author)
@@ -89,24 +90,24 @@ func (m *messageCatalog) formatNotification(nt *store.Notification, giteaURL str
 
 	comment := derefStr(nt.CommentText)
 	if comment == "" {
-		return formattedMessage{Text: m.notification(data)}
+		return formattedMessage{Text: m.Notification(data)}
 	}
 	// Extract attachments before converting the rest of the
 	// comment: current Gitea writes relative destinations such as
 	// `![image.png](attachments/<uuid>)` and
 	// `[file.xlsx](attachments/<uuid>)`, older ones absolute
 	// `/attachments/<uuid>` paths.
-	replaced, attachments := m.replaceAttachments(comment, repoURL)
+	replaced, attachments := replaceAttachments(m, comment, repoURL)
 
 	data.HasComment = true
 	data.Comment = telegramhtml.Render(replaced)
 	return formattedMessage{
-		Text:        m.notification(data),
+		Text:        m.Notification(data),
 		Attachments: attachments,
 	}
 }
 
-func (m *messageCatalog) replaceAttachments(text, repoURL string) (string, []AttachmentRef) {
+func replaceAttachments(m *localization.Catalog, text, repoURL string) (string, []AttachmentRef) {
 	locs := reAttachment.FindAllStringSubmatchIndex(text, -1)
 	if len(locs) == 0 {
 		return text, nil
@@ -137,12 +138,8 @@ func (m *messageCatalog) replaceAttachments(text, repoURL string) (string, []Att
 			Filename: filename,
 			Image:    image,
 		})
-		render := m.fileAttachment
-		if image {
-			render = m.imageAttachment
-		}
 		b.WriteString(text[last:loc[0]])
-		b.WriteString(render(attachmentMessage{Number: len(attachments)}))
+		b.WriteString(m.Attachment(len(attachments), image))
 		last = loc[1]
 	}
 	b.WriteString(text[last:])

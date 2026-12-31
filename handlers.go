@@ -35,12 +35,22 @@ func issueButton(text, action string, userID, issueID int64) telegram.InlineKeyb
 	return callbackButton(text, fmt.Sprintf("%s %d %d", action, userID, issueID))
 }
 
+func (a *App) commands() []telegram.BotCommand {
+	messages := a.cfg.Messages
+	return []telegram.BotCommand{
+		{Command: "/" + cmdHelp, Description: messages.HelpDescription},
+		{Command: "/" + cmdSubscribe, Description: messages.SubscribeDescription},
+		{Command: "/" + cmdUnsubscribe, Description: messages.UnsubscribeDescription},
+		{Command: "/" + cmdSettings, Description: messages.SettingsDescription},
+	}
+}
+
 func (a *App) getHelp(c *telegram.Context) error {
 	commands, err := c.Bot.GetMyCommands(c.Ctx)
 	if err != nil {
 		return err
 	}
-	_, err = c.Reply(a.cfg.Messages.help(commands), nil)
+	_, err = c.Reply(a.cfg.Messages.Help(commands), nil)
 	return err
 }
 
@@ -54,7 +64,7 @@ func (a *App) registerHandlers() {
 
 	bot.OnError(func(c *telegram.Context, orig error) {
 		slog.Error("response handler failed", "error", orig)
-		if _, err := c.Reply(a.cfg.Messages.requestFailed, nil); err != nil {
+		if _, err := c.Reply(a.cfg.Messages.RequestFailed, nil); err != nil {
 			slog.Error("could not send error notification", "error", err)
 		}
 	})

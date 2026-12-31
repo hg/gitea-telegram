@@ -85,7 +85,7 @@ func run() error {
 		launchErr <- nil
 	}()
 
-	if err := app.bot.SetMyCommands(ctx, cfg.Messages.commands()); err != nil {
+	if err := app.bot.SetMyCommands(ctx, app.commands()); err != nil {
 		slog.Error("could not set bot commands", "error", err)
 	}
 

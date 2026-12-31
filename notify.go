@@ -7,20 +7,21 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/hg/gitea-telegram/internal/localization"
 	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegram"
 	"github.com/hg/gitea-telegram/internal/telegramhtml"
 )
 
-func (m *messageCatalog) notificationExtra(nt *store.Notification, silent bool) *telegram.SendMessageExtra {
+func notificationExtra(m *localization.Catalog, nt *store.Notification, silent bool) *telegram.SendMessageExtra {
 	return &telegram.SendMessageExtra{
 		ParseMode:           "HTML",
 		LinkPreviewOptions:  &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		DisableNotification: boolPtr(silent),
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
 			{
-				issueButton(m.beginIssue, actionStartIssue, nt.ReceiverID, nt.IssueID),
-				issueButton(m.unsubIssue, actionUnsubIssue, nt.ReceiverID, nt.IssueID),
+				issueButton(m.BeginIssue, actionStartIssue, nt.ReceiverID, nt.IssueID),
+				issueButton(m.UnsubIssue, actionUnsubIssue, nt.ReceiverID, nt.IssueID),
 			},
 		}),
 	}
@@ -28,10 +29,10 @@ func (m *messageCatalog) notificationExtra(nt *store.Notification, silent bool) 
 
 func (a *App) sendNotification(ctx context.Context, nt *store.Notification, silent bool) {
 	messages := a.cfg.Messages
-	message := messages.formatNotification(nt, a.cfg.GiteaURL)
+	message := formatNotification(messages, nt, a.cfg.GiteaURL)
 	attachments := downloadAttachments(ctx, a.gitea, message.Attachments)
-	extra := messages.notificationExtra(nt, silent)
-	text := telegramhtml.Truncate(message.Text, 4096, messages.truncationMarker)
+	extra := notificationExtra(messages, nt, silent)
+	text := telegramhtml.Truncate(message.Text, 4096, messages.TruncationMarker)
 
 	// Most users have only one subscribed chat, so resending logic
 	// stays simple: if delivery succeeded to at least one chat, the

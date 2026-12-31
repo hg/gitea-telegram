@@ -63,8 +63,8 @@ func TestLoadConfigPrecedence(t *testing.T) {
 	if cfg.OAuthStateSecret != "test-secret" {
 		t.Error("OAuth state secret did not load from the quoted .env.local value")
 	}
-	if cfg.Messages != &russian {
-		t.Error("default message catalog is not Russian")
+	if got := cfg.Messages.HelpDescription; got != "получить справку" {
+		t.Errorf("default help description = %q", got)
 	}
 	if cfg.TimeOff.Location.String() != "Asia/Almaty" ||
 		cfg.TimeOff.CalendarID != "ru.kz#holiday@group.v.calendar.google.com" ||
@@ -80,8 +80,12 @@ func TestLoadConfigMessageLanguage(t *testing.T) {
 	t.Setenv("NODE_ENV", "production")
 	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
 	t.Setenv("BOT_LANGUAGE", "ru")
-	if cfg, err := loadConfig(); err != nil || cfg.Messages != &russian {
-		t.Fatalf("loading Russian catalog: %v", err)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Messages.HelpDescription; got != "получить справку" {
+		t.Errorf("Russian help description = %q", got)
 	}
 	t.Setenv("BOT_LANGUAGE", "en")
 	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "BOT_LANGUAGE") {

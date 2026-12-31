@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/hg/gitea-telegram/internal/localization"
 	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/timeoff"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,6 +13,15 @@ import (
 type testApp struct {
 	*App
 	pool *pgxpool.Pool
+}
+
+func defaultMessages(t *testing.T) *localization.Catalog {
+	t.Helper()
+	messages, err := localization.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return messages
 }
 
 // newTestApp wires an App to the throwaway Postgres database and to fake
@@ -37,7 +47,7 @@ func newHTTPTestApp(t *testing.T, cfg *Config,
 		}
 	}
 	cfg.GiteaToken = "svc-token"
-	cfg.Messages = &russian
+	cfg.Messages = defaultMessages(t)
 	cfg.GiteaAuthBasic = "basiccreds"
 	cfg.OAuthClientID = "cid"
 	cfg.OAuthClientSecret = "csecret"

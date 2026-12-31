@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hg/gitea-telegram/internal/localization"
 	"github.com/hg/gitea-telegram/internal/timeoff"
 )
 
@@ -18,7 +19,7 @@ type Config struct {
 	GiteaURL string // always ends with "/"
 
 	TelegramToken string
-	Messages      *messageCatalog
+	Messages      *localization.Catalog
 
 	OAuthClientID     string
 	OAuthClientSecret string
@@ -118,9 +119,9 @@ func loadConfig() (*Config, error) {
 	if strings.TrimSpace(os.Getenv("OAUTH_STATE_SECRET")) == "" {
 		return nil, fmt.Errorf("OAUTH_STATE_SECRET is empty")
 	}
-	messages, err := loadMessages(os.Getenv("BOT_LANGUAGE"))
+	messages, err := localization.Load(os.Getenv("BOT_LANGUAGE"))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("BOT_LANGUAGE: %w", err)
 	}
 	offHours, err := loadTimeOffConfig(os.Getenv)
 	if err != nil {

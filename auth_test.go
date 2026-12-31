@@ -24,7 +24,7 @@ func TestOAuthSubscription(t *testing.T) {
 	}{
 		{"subscribe", false, []string{"alice"}, true, "Вы подписаны на уведомления пользователя `Alice`."},
 		{"renew token and keep existing settings", true, []string{"alice"}, true, "Вы подписаны на уведомления пользователя `Alice`."},
-		{"reject user outside allowlist", false, []string{"bob"}, false, russian.userNotFound},
+		{"reject user outside allowlist", false, []string{"bob"}, false, "Пользователь не найден."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, telegram, gitea := newTestApp(t, tc.allowed, tgOK(), func(req recordedGiteaRequest) giteaReply {

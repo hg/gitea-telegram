@@ -22,13 +22,13 @@ func (a *App) deleteComment(c *telegram.Context) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(a.cfg.Messages.commentNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.CommentNotFound, nil)
 		return err
 	}
 	if err := a.gitea.DeleteComment(c.Ctx, comment.Token, comment.Slug, comment.CommentID); err != nil {
 		return err
 	}
-	_, err = c.EditMessageText(a.cfg.Messages.commentDeleted, nil)
+	_, err = c.EditMessageText(a.cfg.Messages.CommentDeleted, nil)
 	return err
 }
 
@@ -36,12 +36,12 @@ func (a *App) editComment(c *telegram.Context) error {
 	edited := c.Update.EditedMessage
 	editedMsgID := edited.MessageID
 	if editedMsgID == 0 {
-		_, err := c.Reply(a.cfg.Messages.requestFailed, nil)
+		_, err := c.Reply(a.cfg.Messages.RequestFailed, nil)
 		return err
 	}
 	comment := strings.TrimSpace(derefStr(edited.Text))
 	if comment == "" {
-		_, err := c.Reply(a.cfg.Messages.emptyComment, nil)
+		_, err := c.Reply(a.cfg.Messages.EmptyComment, nil)
 		return err
 	}
 	info, found, err := a.store.GetEditCommentInfo(c.Ctx, editedMsgID)
@@ -49,7 +49,7 @@ func (a *App) editComment(c *telegram.Context) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(a.cfg.Messages.requiredInfoNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.RequiredInfoNotFound, nil)
 		return err
 	}
 	resp, err := a.gitea.EditComment(c.Ctx, info.Token, info.Slug, info.CommentID, comment)
@@ -57,10 +57,10 @@ func (a *App) editComment(c *telegram.Context) error {
 		return err
 	}
 	if resp.HTMLURL == "" {
-		_, err := c.Reply(a.cfg.Messages.requestFailed, nil)
+		_, err := c.Reply(a.cfg.Messages.RequestFailed, nil)
 		return err
 	}
-	_, err = c.Reply(a.cfg.Messages.commentEdited(linkMessage{URL: resp.HTMLURL}), &telegram.SendMessageExtra{
+	_, err = c.Reply(a.cfg.Messages.CommentEdited(resp.HTMLURL), &telegram.SendMessageExtra{
 		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		ParseMode:          "Markdown",
 		ReplyParameters:    &telegram.ReplyParameters{MessageID: editedMsgID, AllowSendingWithoutReply: boolPtr(true)},
@@ -74,12 +74,12 @@ func (a *App) postComment(c *telegram.Context) error {
 		origMsgID = c.Message.ReplyToMessage.MessageID
 	}
 	if origMsgID == 0 {
-		_, err := c.Reply(a.cfg.Messages.notFound, nil)
+		_, err := c.Reply(a.cfg.Messages.NotFound, nil)
 		return err
 	}
 	comment := strings.TrimSpace(derefStr(c.Message.Text))
 	if comment == "" {
-		_, err := c.Reply(a.cfg.Messages.emptyComment, nil)
+		_, err := c.Reply(a.cfg.Messages.EmptyComment, nil)
 		return err
 	}
 	issue, found, err := a.store.GetIssueForComment(c.Ctx, origMsgID)
@@ -87,7 +87,7 @@ func (a *App) postComment(c *telegram.Context) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(a.cfg.Messages.commentRequirementsNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.CommentRequirementsNotFound, nil)
 		return err
 	}
 	resp, err := a.gitea.PostComment(c.Ctx, issue.Token, issue.Slug, issue.IssueIndex, comment)
@@ -96,7 +96,7 @@ func (a *App) postComment(c *telegram.Context) error {
 	}
 	if resp.HTMLURL == "" {
 		issueURL := fmt.Sprintf("%s%s/issues/%d", a.cfg.GiteaURL, issue.Slug, issue.IssueIndex)
-		_, err := c.ReplyWithMarkdown(a.cfg.Messages.commentUnexpectedResponse(linkMessage{URL: issueURL}))
+		_, err := c.ReplyWithMarkdown(a.cfg.Messages.CommentUnexpectedResponse(issueURL))
 		return err
 	}
 
@@ -104,11 +104,10 @@ func (a *App) postComment(c *telegram.Context) error {
 		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		ParseMode:          "Markdown",
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
-			{callbackButton(a.cfg.Messages.deleteComment, fmt.Sprintf("%s %d", actionDeleteComment, resp.ID))},
+			{callbackButton(a.cfg.Messages.DeleteComment, fmt.Sprintf("%s %d", actionDeleteComment, resp.ID))},
 		}),
 	}
-	message := postedCommentMessage{URL: resp.HTMLURL}
-	reply, err := c.Reply(a.cfg.Messages.commentSaved(message), &telegram.SendMessageExtra{
+	reply, err := c.Reply(a.cfg.Messages.CommentSaved(resp.HTMLURL, nil), &telegram.SendMessageExtra{
 		LinkPreviewOptions: extra.LinkPreviewOptions,
 		ParseMode:          extra.ParseMode,
 		ReplyMarkup:        extra.ReplyMarkup,
@@ -137,11 +136,11 @@ func (a *App) postComment(c *telegram.Context) error {
 			return err
 		}
 		if len(receivers) > 0 {
-			message.Recipients = make([]string, len(receivers))
+			recipients := make([]string, len(receivers))
 			for j, r := range receivers {
-				message.Recipients[j] = r.UserName
+				recipients[j] = r.UserName
 			}
-			_, err := c.Bot.EditMessageText(c.Ctx, reply.Chat.ID, reply.MessageID, a.cfg.Messages.commentSaved(message), extra)
+			_, err := c.Bot.EditMessageText(c.Ctx, reply.Chat.ID, reply.MessageID, a.cfg.Messages.CommentSaved(resp.HTMLURL, recipients), extra)
 			return err
 		}
 	}
