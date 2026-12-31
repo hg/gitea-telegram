@@ -13,8 +13,7 @@ import (
 // Config holds all runtime configuration. Env var names are fixed;
 // precedence is process env > .env.local > .env.
 type Config struct {
-	GiteaURL  string // always ends with "/"
-	GiteaBase *url.URL
+	GiteaURL string // always ends with "/"
 
 	TelegramToken string
 
@@ -41,7 +40,6 @@ type Config struct {
 	// AllowedUsernames is nil when empty + production (all users).
 	// Non-nil restricts notifications/subscriptions to that list.
 	AllowedUsernames []string
-	NodeEnv          string
 }
 
 // parseAllowedGiteaUsernames implements the allowlist rule:
@@ -86,26 +84,24 @@ func envInt(raw string, def int) int {
 	return int(f)
 }
 
-func normalizeGiteaURL(raw string) (string, *url.URL, error) {
+func normalizeGiteaURL(raw string) (string, error) {
 	if raw == "" {
-		return "", nil, fmt.Errorf("GITEA_URL is empty")
+		return "", fmt.Errorf("GITEA_URL is empty")
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", nil, fmt.Errorf("GITEA_URL: %w", err)
+	if _, err := url.Parse(raw); err != nil {
+		return "", fmt.Errorf("GITEA_URL: %w", err)
 	}
 	if !strings.HasSuffix(raw, "/") {
 		raw += "/"
-		u.Path += "/"
 	}
-	return raw, u, nil
+	return raw, nil
 }
 
 func loadConfig() (*Config, error) {
 	if err := loadEnvFiles("."); err != nil {
 		return nil, err
 	}
-	giteaURL, giteaBase, err := normalizeGiteaURL(os.Getenv("GITEA_URL"))
+	giteaURL, err := normalizeGiteaURL(os.Getenv("GITEA_URL"))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +117,6 @@ func loadConfig() (*Config, error) {
 	}
 	cfg := &Config{
 		GiteaURL:                giteaURL,
-		GiteaBase:               giteaBase,
 		TelegramToken:           os.Getenv("TELEGRAM_TOKEN"),
 		OAuthClientID:           os.Getenv("OAUTH_CLIENT_ID"),
 		OAuthClientSecret:       os.Getenv("OAUTH_CLIENT_SECRET"),
@@ -139,7 +134,6 @@ func loadConfig() (*Config, error) {
 		GiteaAuthBasic:          os.Getenv("GITEA_AUTH_BASIC"),
 		GoogleAPIKey:            os.Getenv("GOOGLE_API_KEY"),
 		AllowedUsernames:        allowed,
-		NodeEnv:                 nodeEnv,
 	}
 	return cfg, nil
 }

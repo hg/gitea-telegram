@@ -15,13 +15,16 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/hg/gitea-telegram/internal/gitea"
+	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
 type App struct {
 	cfg      *Config
 	store    *Store
-	bot      *TelegramBot
-	gitea    *GiteaClient
+	bot      *telegram.Bot
+	gitea    *gitea.Client
 	holidays *HolidayStore
 }
 
@@ -46,8 +49,8 @@ func run() error {
 	app := &App{
 		cfg:      cfg,
 		store:    store,
-		bot:      NewTelegramBot(cfg.TelegramToken, nil, ""),
-		gitea:    NewGiteaClient(cfg.GiteaURL, cfg.GiteaToken),
+		bot:      telegram.NewBot(cfg.TelegramToken, nil, ""),
+		gitea:    gitea.NewClient(cfg.GiteaURL, cfg.GiteaToken),
 		holidays: NewHolidayStore(),
 	}
 	app.registerHandlers()
@@ -90,7 +93,7 @@ func run() error {
 		launchErr <- nil
 	}()
 
-	if err := app.bot.SetMyCommands(ctx, []BotCommand{
+	if err := app.bot.SetMyCommands(ctx, []telegram.BotCommand{
 		{Command: "/help", Description: "получить справку"},
 		{Command: "/subscribe", Description: "подписаться на уведомления"},
 		{Command: "/unsubscribe", Description: "отписаться от уведомлений"},
@@ -111,9 +114,7 @@ func run() error {
 		fatalErr = err
 		stop()
 		// Wait for the poll goroutine (offset sync, in-flight handlers).
-		if err := <-launchErr; err != nil && fatalErr == nil {
-			fatalErr = err
-		}
+		<-launchErr
 	case <-ctx.Done():
 		// Signal, or a fatal path that called stop(): wait for the
 		// poll goroutine to finish (offset-sync defer, in-flight

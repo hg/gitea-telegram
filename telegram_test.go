@@ -17,6 +17,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
 type recordedFile struct {
@@ -112,21 +114,21 @@ func (f *fakeTelegram) snapshot() []recordedCall {
 	return out
 }
 
-func makeBot(t *testing.T, responder func(call recordedCall) apiReply) (*TelegramBot, *fakeTelegram) {
+func makeBot(t *testing.T, responder func(call recordedCall) apiReply) (*telegram.Bot, *fakeTelegram) {
 	t.Helper()
 	fake := &fakeTelegram{responder: responder}
 	srv := httptest.NewServer(http.HandlerFunc(fake.handler))
 	t.Cleanup(srv.Close)
-	return NewTelegramBot("TESTTOKEN", srv.Client(), srv.URL), fake
+	return telegram.NewBot("TESTTOKEN", srv.Client(), srv.URL), fake
 }
 
 // fakeChatID is an obviously fake Telegram chat id used across tests.
 const fakeChatID int64 = 100000000
 
-var testChat = Chat{ID: fakeChatID, Type: "private"}
+var testChat = telegram.Chat{ID: fakeChatID, Type: "private"}
 
-func textUpdate(text string, updateID int64) Update {
-	return Update{UpdateID: updateID, Message: &Message{MessageID: 10, Chat: testChat, Text: strPtr(text)}}
+func textUpdate(text string, updateID int64) telegram.Update {
+	return telegram.Update{UpdateID: updateID, Message: &telegram.Message{MessageID: 10, Chat: testChat, Text: strPtr(text)}}
 }
 
 func msgResult(id int64) apiReply {
@@ -164,12 +166,12 @@ func TestSendMessageParams(t *testing.T) {
 		return msgResult(5)
 	})
 
-	_, err := bot.SendMessage(context.Background(), fakeChatID, "hello", &SendMessageExtra{
+	_, err := bot.SendMessage(context.Background(), fakeChatID, "hello", &telegram.SendMessageExtra{
 		ParseMode:           "HTML",
-		LinkPreviewOptions:  &LinkPreviewOptions{IsDisabled: boolPtr(true)},
+		LinkPreviewOptions:  &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		DisableNotification: boolPtr(true),
-		ReplyParameters:     &ReplyParameters{MessageID: 50, AllowSendingWithoutReply: boolPtr(true)},
-		ReplyMarkup:         inlineKeyboard([][]InlineKeyboardButton{{callbackButton("Go", "go 1")}}),
+		ReplyParameters:     &telegram.ReplyParameters{MessageID: 50, AllowSendingWithoutReply: boolPtr(true)},
+		ReplyMarkup:         inlineKeyboard([][]telegram.InlineKeyboardButton{{callbackButton("Go", "go 1")}}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +193,7 @@ func TestSendMessageParams(t *testing.T) {
 		t.Errorf("sendMessage params:\n got: %#v\nwant: %#v", calls[0].Params, want)
 	}
 
-	if _, err := bot.EditMessageText(context.Background(), fakeChatID, 50, "edited", &EditMessageTextExtra{ParseMode: "Markdown"}); err != nil {
+	if _, err := bot.EditMessageText(context.Background(), fakeChatID, 50, "edited", &telegram.EditMessageTextExtra{ParseMode: "Markdown"}); err != nil {
 		t.Fatal(err)
 	}
 	calls = fake.snapshot()
@@ -220,10 +222,10 @@ func TestSendMessageParams(t *testing.T) {
 
 func TestDispatchOtherBotFallthrough(t *testing.T) {
 	bot, _ := makeBot(t, func(call recordedCall) apiReply { return msgResult(11) })
-	bot.BotInfo = &BotInfo{ID: 1, Username: "mybot"}
+	bot.BotInfo = &telegram.BotInfo{ID: 1, Username: "mybot"}
 	var seen []string
-	bot.Command("subscribe", func(c *Context) error { seen = append(seen, "command"); return nil })
-	bot.OnText(func(c *Context) error { seen = append(seen, "text:"+*c.Message.Text); return nil })
+	bot.Command("subscribe", func(c *telegram.Context) error { seen = append(seen, "command"); return nil })
+	bot.OnText(func(c *telegram.Context) error { seen = append(seen, "text:"+*c.Message.Text); return nil })
 
 	bot.HandleUpdate(context.Background(), textUpdate("/subscribe@otherbot", 1))
 	bot.HandleUpdate(context.Background(), textUpdate("/subscribe@mybot", 2))
@@ -239,9 +241,9 @@ func TestDispatchOtherBotFallthrough(t *testing.T) {
 func TestDispatchUnmatchedCallbackNoop(t *testing.T) {
 	bot, fake := makeBot(t, func(call recordedCall) apiReply { return apiReply{Result: true} })
 	called := false
-	bot.Action(`toggle (\d+)`, func(c *Context) error { called = true; return nil })
-	bot.HandleUpdate(context.Background(), Update{UpdateID: 9, CallbackQuery: &CallbackQuery{
-		ID: "cb1", Data: strPtr("something else"), Message: &Message{MessageID: 50, Chat: testChat},
+	bot.Action(`toggle (\d+)`, func(c *telegram.Context) error { called = true; return nil })
+	bot.HandleUpdate(context.Background(), telegram.Update{UpdateID: 9, CallbackQuery: &telegram.CallbackQuery{
+		ID: "cb1", Data: strPtr("something else"), Message: &telegram.Message{MessageID: 50, Chat: testChat},
 	}})
 	if called {
 		t.Fatal("handler should not be called")
@@ -254,11 +256,11 @@ func TestDispatchUnmatchedCallbackNoop(t *testing.T) {
 func TestHandleUpdateRecoversPanic(t *testing.T) {
 	bot, fake := makeBot(t, func(call recordedCall) apiReply { return msgResult(11) })
 	var seenErr string
-	bot.OnError(func(c *Context, err error) {
+	bot.OnError(func(c *telegram.Context, err error) {
 		seenErr = err.Error()
 		_, _ = c.Reply("failed", nil)
 	})
-	bot.Command("boom", func(c *Context) error { panic("kaboom") })
+	bot.Command("boom", func(c *telegram.Context) error { panic("kaboom") })
 
 	bot.HandleUpdate(context.Background(), textUpdate("/boom", 1)) // must not panic
 
@@ -300,17 +302,17 @@ func TestPollingRetryOffsetAndSync(t *testing.T) {
 				zero := int64(0)
 				return apiReply{Code: 500, Desc: "Internal Server Error", Retry: &zero}
 			case 2:
-				return apiReply{Result: []Update{textUpdate("hello", 10)}}
+				return apiReply{Result: []telegram.Update{textUpdate("hello", 10)}}
 			default:
 				cancel()
-				return apiReply{Result: []Update{}}
+				return apiReply{Result: []telegram.Update{}}
 			}
 		}
 		return apiReply{Result: true}
 	})
 
 	var seen []string
-	bot.OnText(func(c *Context) error {
+	bot.OnText(func(c *telegram.Context) error {
 		seen = append(seen, *c.Message.Text)
 		_, err := c.Reply("got it", nil)
 		return err
@@ -339,7 +341,7 @@ func TestPollingRetryOffsetAndSync(t *testing.T) {
 // retried (parent ctx still alive), not treated as shutdown.
 func TestPollingStalledGetUpdatesRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		fake := &fakeTelegram{responder: func(call recordedCall) apiReply {
 			switch call.Method {
@@ -349,9 +351,9 @@ func TestPollingStalledGetUpdatesRetries(t *testing.T) {
 				return apiReply{Result: true}
 			case "getUpdates":
 				if call.Params["limit"] != float64(1) {
-					return apiReply{Result: []Update{textUpdate("hello", 10)}}
+					return apiReply{Result: []telegram.Update{textUpdate("hello", 10)}}
 				}
-				return apiReply{Result: []Update{}}
+				return apiReply{Result: []telegram.Update{}}
 			}
 			t.Errorf("unexpected Telegram request: %s", call.URL)
 			return apiReply{Code: 400}
@@ -373,10 +375,9 @@ func TestPollingStalledGetUpdatesRetries(t *testing.T) {
 			fake.handler(rec, req)
 			return rec.Result(), nil
 		})}
-		bot := NewTelegramBot("TESTTOKEN", client, "http://telegram.test")
-		bot.getUpdatesTimeout = 2 * time.Second
+		bot := telegram.NewBot("TESTTOKEN", client, "http://telegram.test")
 		var seen []string
-		bot.OnText(func(c *Context) error {
+		bot.OnText(func(c *telegram.Context) error {
 			seen = append(seen, *c.Message.Text)
 			cancel()
 			return nil
@@ -388,8 +389,8 @@ func TestPollingStalledGetUpdatesRetries(t *testing.T) {
 		if !reflect.DeepEqual(seen, []string{"hello"}) {
 			t.Fatalf("dispatched messages = %q, want a message from the retried poll", seen)
 		}
-		if delay := retry.Sub(firstPoll); delay != 7*time.Second {
-			t.Errorf("retried after %v, want 2s timeout plus 5s backoff", delay)
+		if delay := retry.Sub(firstPoll); delay != 70*time.Second {
+			t.Errorf("retried after %v, want 65s timeout plus 5s backoff", delay)
 		}
 	})
 }
@@ -421,15 +422,15 @@ func TestPollingStopMidBatch(t *testing.T) {
 			n := polls
 			mu.Unlock()
 			if n == 1 {
-				return apiReply{Result: []Update{textUpdate("first", 10), textUpdate("second", 11)}}
+				return apiReply{Result: []telegram.Update{textUpdate("first", 10), textUpdate("second", 11)}}
 			}
-			return apiReply{Result: []Update{}}
+			return apiReply{Result: []telegram.Update{}}
 		}
 		return apiReply{Result: true}
 	})
 
 	var seen []string
-	bot.OnText(func(c *Context) error {
+	bot.OnText(func(c *telegram.Context) error {
 		seen = append(seen, *c.Message.Text)
 		if *c.Message.Text == "first" {
 			cancel() // simulate SIGTERM arriving mid-batch
@@ -482,7 +483,7 @@ func TestPolling409FatalNoSync(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	err := bot.Launch(ctx)
-	var terr *TelegramError
+	var terr *telegram.Error
 	if !errors.As(err, &terr) || terr.Code != 409 {
 		t.Fatalf("err = %v", err)
 	}
@@ -505,9 +506,9 @@ func TestPolling409FatalNoSync(t *testing.T) {
 func TestSendPhotoMultipart(t *testing.T) {
 	bot, fake := makeBot(t, func(call recordedCall) apiReply { return msgResult(60) })
 	_, err := bot.SendPhoto(context.Background(), fakeChatID,
-		UploadFile{Buffer: []byte{1, 2, 3}, Filename: "a.png", ContentType: "image/png"},
-		&SendMediaExtra{
-			ReplyParameters:     &ReplyParameters{MessageID: 50, AllowSendingWithoutReply: boolPtr(true)},
+		telegram.UploadFile{Buffer: []byte{1, 2, 3}, Filename: "a.png", ContentType: "image/png"},
+		&telegram.SendMediaExtra{
+			ReplyParameters:     &telegram.ReplyParameters{MessageID: 50, AllowSendingWithoutReply: boolPtr(true)},
 			DisableNotification: boolPtr(true),
 		})
 	if err != nil {
@@ -537,11 +538,11 @@ func TestSendMediaGroupAttach(t *testing.T) {
 	bot, fake := makeBot(t, func(call recordedCall) apiReply {
 		return apiReply{Result: []map[string]any{{"message_id": 60, "chat": map[string]any{"id": fakeChatID, "type": "private"}}}}
 	})
-	file := func(name string) UploadFile {
-		return UploadFile{Buffer: []byte{9}, Filename: name, ContentType: "image/png"}
+	file := func(name string) telegram.UploadFile {
+		return telegram.UploadFile{Buffer: []byte{9}, Filename: name, ContentType: "image/png"}
 	}
-	_, err := bot.SendMediaGroup(context.Background(), fakeChatID, []UploadFile{file("1.png"), file("2.png")},
-		&SendMediaExtra{DisableNotification: boolPtr(false)})
+	_, err := bot.SendMediaGroup(context.Background(), fakeChatID, []telegram.UploadFile{file("1.png"), file("2.png")},
+		&telegram.SendMediaExtra{DisableNotification: boolPtr(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

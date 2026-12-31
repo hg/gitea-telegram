@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	tg "github.com/hg/gitea-telegram/internal/telegram"
 )
 
 func seedNotification(t *testing.T, store *Store, comment string) {
@@ -71,7 +73,7 @@ func TestPollDeliversAndRecordsOnlyAllowlistedNotifications(t *testing.T) {
 	if file.Filename != "file.txt" || string(file.Data) != "attachment bytes" {
 		t.Errorf("uploaded file = %+v", file)
 	}
-	var reply ReplyParameters
+	var reply tg.ReplyParameters
 	if err := json.Unmarshal([]byte(uploads.Fields["reply_parameters"]), &reply); err != nil {
 		t.Fatal(err)
 	}
@@ -215,14 +217,14 @@ func TestPollAttachmentFailureDoesNotRetryDeliveredText(t *testing.T) {
 	}
 }
 
-func TestSendImagesGroupsPhotosAndSendsSVGAsDocument(t *testing.T) {
+func TestSendAttachmentsGroupsPhotosAndSendsSVGAsDocument(t *testing.T) {
 	bot, telegram := makeBot(t, tgOK())
 	attachments := []DownloadedAttachment{
 		{AttachmentRef: AttachmentRef{Filename: "first.png", Image: true}, ContentType: "application/octet-stream"},
 		{AttachmentRef: AttachmentRef{Filename: "second"}, ContentType: "IMAGE/JPEG; charset=binary"},
 		{AttachmentRef: AttachmentRef{Filename: "diagram.svg"}, ContentType: "image/svg+xml"},
 	}
-	if err := sendImages(t.Context(), bot, 100, 50, attachments, false); err != nil {
+	if err := sendAttachments(t.Context(), bot, 100, 50, attachments, false); err != nil {
 		t.Fatal(err)
 	}
 	calls := telegram.snapshot()

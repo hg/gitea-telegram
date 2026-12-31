@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/gitea"
 )
 
 type giteaReply struct {
@@ -67,12 +69,12 @@ func giteaJSON(status int, payload any) giteaReply {
 	return giteaReply{Status: status, Body: string(raw)}
 }
 
-func newFakeGitea(t *testing.T, responder func(recordedGiteaRequest) giteaReply) (*GiteaClient, *fakeGitea, *httptest.Server) {
+func newFakeGitea(t *testing.T, responder func(recordedGiteaRequest) giteaReply) (*gitea.Client, *fakeGitea, *httptest.Server) {
 	t.Helper()
 	fake := &fakeGitea{responder: responder}
 	srv := httptest.NewServer(http.HandlerFunc(fake.handler))
 	t.Cleanup(srv.Close)
-	return NewGiteaClient(srv.URL+"/", "svc-token"), fake, srv
+	return gitea.NewClient(srv.URL+"/", "svc-token"), fake, srv
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -89,7 +91,7 @@ func TestDownloadAttachmentDoesNotFollowRedirects(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	client := NewGiteaClient(srv.URL+"/", "svc-token")
+	client := gitea.NewClient(srv.URL+"/", "svc-token")
 	_, _, err := client.DownloadAttachment(t.Context(), srv.URL+"/attachment")
 	if err == nil || !strings.Contains(err.Error(), "302") {
 		t.Fatalf("download error = %v, want HTTP 302", err)

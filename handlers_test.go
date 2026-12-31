@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/gitea"
+	tg "github.com/hg/gitea-telegram/internal/telegram"
 )
 
 func newHandlerApp(t *testing.T, giteaResponder func(recordedGiteaRequest) giteaReply) (*App, *fakeTelegram, *fakeGitea) {
@@ -14,11 +17,11 @@ func newHandlerApp(t *testing.T, giteaResponder func(recordedGiteaRequest) gitea
 	return app, telegram, gitea
 }
 
-func cbUpdate(data string, chatID int64) Update {
-	return Update{CallbackQuery: &CallbackQuery{
+func cbUpdate(data string, chatID int64) tg.Update {
+	return tg.Update{CallbackQuery: &tg.CallbackQuery{
 		ID:      "cb1",
 		Data:    strPtr(data),
-		Message: &Message{MessageID: 50, Chat: Chat{ID: chatID, Type: "private"}},
+		Message: &tg.Message{MessageID: 50, Chat: tg.Chat{ID: chatID, Type: "private"}},
 	}}
 }
 
@@ -47,7 +50,7 @@ func assertCallbackButtons(t *testing.T, call recordedCall, want ...string) []st
 	if err != nil {
 		t.Fatal(err)
 	}
-	var keyboard InlineKeyboardMarkup
+	var keyboard tg.InlineKeyboardMarkup
 	if err := json.Unmarshal(raw, &keyboard); err != nil {
 		t.Fatalf("decode keyboard %s: %v", raw, err)
 	}
@@ -71,9 +74,9 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	app, telegram, gitea := newHandlerApp(t, func(req recordedGiteaRequest) giteaReply {
 		switch {
 		case req.Method == http.MethodPost && req.Path == issueComments:
-			return giteaJSON(201, GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
+			return giteaJSON(201, gitea.GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
 		case req.Method == http.MethodPatch && req.Path == commentPath:
-			return giteaJSON(200, GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
+			return giteaJSON(200, gitea.GiteaCommentResponse{ID: 77, HTMLURL: commentURL})
 		case req.Method == http.MethodDelete && req.Path == commentPath:
 			return giteaReply{Status: 204}
 		}
@@ -89,7 +92,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 
 	update := textUpdate("  hello  ", 1)
 	update.Message.MessageID = 20
-	update.Message.ReplyToMessage = &Message{MessageID: 10}
+	update.Message.ReplyToMessage = &tg.Message{MessageID: 10}
 	app.bot.HandleUpdate(t.Context(), update)
 	edits := methodCalls(telegram, "editMessageText")
 	if len(edits) != 1 || edits[0].Params["text"] != msgCommentSaved(commentURL, []string{"bob"}) ||
@@ -98,7 +101,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	}
 	deleteButton := assertCallbackButtons(t, edits[0], "deleteComment 77")[0]
 
-	app.bot.HandleUpdate(t.Context(), Update{EditedMessage: &Message{
+	app.bot.HandleUpdate(t.Context(), tg.Update{EditedMessage: &tg.Message{
 		MessageID: 20, Chat: testChat, Text: strPtr("  edited text  "),
 	}})
 	app.bot.HandleUpdate(t.Context(), cbUpdate(deleteButton, fakeChatID))
@@ -135,7 +138,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 func TestReplyDoesNotPostWithoutNotificationMapping(t *testing.T) {
 	app, telegram, gitea := newHandlerApp(t, nil)
 	update := textUpdate("hello", 1)
-	update.Message.ReplyToMessage = &Message{MessageID: 999}
+	update.Message.ReplyToMessage = &tg.Message{MessageID: 999}
 	app.bot.HandleUpdate(t.Context(), update)
 
 	if texts := sendTexts(telegram); !slices.Equal(texts, []string{msgCommentRequirementsNotFound}) {

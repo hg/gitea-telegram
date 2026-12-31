@@ -1,4 +1,4 @@
-package main
+package gitea
 
 // Gitea REST client over net/http. Requests honour the scheme in
 // GITEA_URL, and every call has a timeout.
@@ -68,21 +68,21 @@ type GiteaCommentResponse struct {
 	UpdatedAt        string    `json:"updated_at"`
 }
 
-type GiteaClient struct {
+type Client struct {
 	base           string // GITEA_URL without trailing slash
 	serviceToken   string
 	httpClient     *http.Client
 	downloadClient *http.Client
 }
 
-func NewGiteaClient(giteaURL, serviceToken string) *GiteaClient {
+func NewClient(giteaURL, serviceToken string) *Client {
 	download := &http.Client{
 		Timeout: 120 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &GiteaClient{
+	return &Client{
 		base:           strings.TrimRight(giteaURL, "/"),
 		serviceToken:   serviceToken,
 		httpClient:     &http.Client{Timeout: 30 * time.Second},
@@ -94,7 +94,7 @@ func NewGiteaClient(giteaURL, serviceToken string) *GiteaClient {
 // Authorization header value ("token …", "bearer …", "basic …") or
 // "" for none. Status >= 400 is an error carrying the body, so a
 // revoked-token 401 can never be mistaken for success.
-func (c *GiteaClient) doJSON(ctx context.Context, authHeader, method, path string, body any, out any) error {
+func (c *Client) doJSON(ctx context.Context, authHeader, method, path string, body any, out any) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -145,22 +145,22 @@ func (c *GiteaClient) doJSON(ctx context.Context, authHeader, method, path strin
 	return nil
 }
 
-func (c *GiteaClient) StartStopwatch(ctx context.Context, token, owner, repo string, issueIndex int64) error {
+func (c *Client) StartStopwatch(ctx context.Context, token, owner, repo string, issueIndex int64) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/stopwatch/start", owner, repo, issueIndex)
 	return c.doJSON(ctx, "token "+token, http.MethodPost, path, nil, nil)
 }
 
-func (c *GiteaClient) StopStopwatch(ctx context.Context, token, owner, repo string, issueIndex int64) error {
+func (c *Client) StopStopwatch(ctx context.Context, token, owner, repo string, issueIndex int64) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/stopwatch/stop", owner, repo, issueIndex)
 	return c.doJSON(ctx, "token "+token, http.MethodPost, path, nil, nil)
 }
 
-func (c *GiteaClient) UnsubIssue(ctx context.Context, token, owner, project string, issueIndex int64, user string) error {
+func (c *Client) UnsubIssue(ctx context.Context, token, owner, project string, issueIndex int64, user string) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/subscriptions/%s", owner, project, issueIndex, user)
 	return c.doJSON(ctx, "token "+token, http.MethodDelete, path, nil, nil)
 }
 
-func (c *GiteaClient) PostComment(ctx context.Context, token, slug string, issueIndex int64, comment string) (*GiteaCommentResponse, error) {
+func (c *Client) PostComment(ctx context.Context, token, slug string, issueIndex int64, comment string) (*GiteaCommentResponse, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/issues/%d/comments", slug, issueIndex)
 	var out GiteaCommentResponse
 	if err := c.doJSON(ctx, "token "+token, http.MethodPost, path, map[string]string{"body": comment}, &out); err != nil {
@@ -169,12 +169,12 @@ func (c *GiteaClient) PostComment(ctx context.Context, token, slug string, issue
 	return &out, nil
 }
 
-func (c *GiteaClient) DeleteComment(ctx context.Context, token, slug string, commentID int64) error {
+func (c *Client) DeleteComment(ctx context.Context, token, slug string, commentID int64) error {
 	path := fmt.Sprintf("/api/v1/repos/%s/issues/comments/%d", slug, commentID)
 	return c.doJSON(ctx, "token "+token, http.MethodDelete, path, nil, nil)
 }
 
-func (c *GiteaClient) EditComment(ctx context.Context, token, slug string, commentID int64, comment string) (*GiteaCommentResponse, error) {
+func (c *Client) EditComment(ctx context.Context, token, slug string, commentID int64, comment string) (*GiteaCommentResponse, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/issues/comments/%d", slug, commentID)
 	var out GiteaCommentResponse
 	if err := c.doJSON(ctx, "token "+token, http.MethodPatch, path, map[string]string{"body": comment}, &out); err != nil {
@@ -183,7 +183,7 @@ func (c *GiteaClient) EditComment(ctx context.Context, token, slug string, comme
 	return &out, nil
 }
 
-func (c *GiteaClient) CreateToken(ctx context.Context, basicAuth, username, tokenName string) (*GiteaCreateTokenResponse, error) {
+func (c *Client) CreateToken(ctx context.Context, basicAuth, username, tokenName string) (*GiteaCreateTokenResponse, error) {
 	path := fmt.Sprintf("/api/v1/users/%s/tokens", username)
 	// Current Gitea/Forgejo rejects token creation without scopes;
 	// the token is used to post, edit and delete comments and to
@@ -196,7 +196,7 @@ func (c *GiteaClient) CreateToken(ctx context.Context, basicAuth, username, toke
 	return &out, nil
 }
 
-func (c *GiteaClient) GetUser(ctx context.Context, oauthToken string) (*GiteaUser, error) {
+func (c *Client) GetUser(ctx context.Context, oauthToken string) (*GiteaUser, error) {
 	var out GiteaUser
 	if err := c.doJSON(ctx, "bearer "+oauthToken, http.MethodGet, "/api/v1/user", nil, &out); err != nil {
 		return nil, err
@@ -204,7 +204,7 @@ func (c *GiteaClient) GetUser(ctx context.Context, oauthToken string) (*GiteaUse
 	return &out, nil
 }
 
-func (c *GiteaClient) OAuthToken(ctx context.Context, req OAuthTokenRequest) (*OAuthTokenResponse, error) {
+func (c *Client) OAuthToken(ctx context.Context, req OAuthTokenRequest) (*OAuthTokenResponse, error) {
 	var out OAuthTokenResponse
 	if err := c.doJSON(ctx, "", http.MethodPost, "/login/oauth/access_token", req, &out); err != nil {
 		return nil, err
@@ -215,7 +215,7 @@ func (c *GiteaClient) OAuthToken(ctx context.Context, req OAuthTokenRequest) (*O
 // DownloadAttachment fetches url with the service token. Error and
 // redirect responses (status >= 300) are rejected instead of being
 // resolved as if they were the file.
-func (c *GiteaClient) DownloadAttachment(ctx context.Context, url string) ([]byte, string, error) {
+func (c *Client) DownloadAttachment(ctx context.Context, url string) ([]byte, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
 func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
@@ -42,7 +44,7 @@ func TestRunReportsAuthPortAlreadyInUse(t *testing.T) {
 		case "setMyCommands", "deleteWebhook":
 			return apiReply{Result: true}
 		case "getUpdates":
-			return apiReply{Result: []Update{}}
+			return apiReply{Result: []telegram.Update{}}
 		default:
 			t.Errorf("unexpected Telegram request: %s", call.URL)
 			return apiReply{Code: 400}
