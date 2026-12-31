@@ -1,11 +1,14 @@
 package main
 
+//go:generate env UPDATE_CORPUS=1 go test -run TestGenerateCorpus -count=1 .
+
 import (
 	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/hg/gitea-telegram/internal/store"
+	"github.com/hg/gitea-telegram/internal/telegramhtml"
 )
 
 var (
@@ -72,16 +75,16 @@ func (m *messageCatalog) notificationType(nt *store.Notification) string {
 func (m *messageCatalog) notificationHeader(nt *store.Notification, giteaURL, repoURL string) string {
 	issueURL := repoURL + "/issues/" + fmt.Sprint(nt.IssueIndex)
 
-	repo := `<a href="` + escapeAttr(repoURL) + `">` + escapeHtml(nt.RepoName) + `</a>`
+	repo := `<a href="` + telegramhtml.EscapeAttribute(repoURL) + `">` + telegramhtml.EscapeText(nt.RepoName) + `</a>`
 	authorPart := ""
 	if author := derefStr(nt.AuthorName); author != "" {
-		link := `<a href="` + escapeAttr(giteaURL+author) + `">` + escapeHtml(author) + `</a>`
+		link := `<a href="` + telegramhtml.EscapeAttribute(giteaURL+author) + `">` + telegramhtml.EscapeText(author) + `</a>`
 		authorPart = fmt.Sprintf(m.notificationAuthorFormat, link)
 	}
-	issueLabel := fmt.Sprintf(m.notificationIssueFormat, nt.IssueIndex, escapeHtml(nt.IssueName))
-	issue := `<a href="` + escapeAttr(issueURL) + `">` + issueLabel + `</a>`
+	issueLabel := fmt.Sprintf(m.notificationIssueFormat, nt.IssueIndex, telegramhtml.EscapeText(nt.IssueName))
+	issue := `<a href="` + telegramhtml.EscapeAttribute(issueURL) + `">` + issueLabel + `</a>`
 
-	return fmt.Sprintf(m.notificationHeaderFormat, repo, authorPart, escapeHtml(m.notificationType(nt)), issue)
+	return fmt.Sprintf(m.notificationHeaderFormat, repo, authorPart, telegramhtml.EscapeText(m.notificationType(nt)), issue)
 }
 
 func (m *messageCatalog) formatNotification(nt *store.Notification, giteaURL string) formattedMessage {
@@ -99,7 +102,7 @@ func (m *messageCatalog) formatNotification(nt *store.Notification, giteaURL str
 	// `/attachments/<uuid>` paths.
 	replaced, attachments := m.replaceAttachments(*nt.CommentText, repoURL)
 
-	comment := markdownToTelegramHtml(replaced)
+	comment := telegramhtml.Render(replaced)
 	return formattedMessage{
 		Text:        fmt.Sprintf("💭 %s\n\n%s", header, comment),
 		Attachments: attachments,

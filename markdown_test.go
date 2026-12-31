@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/hg/gitea-telegram/internal/store"
+	"github.com/hg/gitea-telegram/internal/telegramhtml"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -205,36 +207,36 @@ func TestNotificationFormattingCorpus(t *testing.T) {
 }
 
 func longCodeFence() string {
-	return markdownToTelegramHtml("```go\n" + strings.Repeat("x", 5000) + "\n```")
+	return telegramhtml.Render("```go\n" + strings.Repeat("x", 5000) + "\n```")
 }
 
 func longBlockquote() string {
-	return markdownToTelegramHtml("> " + strings.Repeat("quoted words here ", 400))
+	return telegramhtml.Render("> " + strings.Repeat("quoted words here ", 400))
 }
 
 func longEntities() string {
-	return markdownToTelegramHtml(strings.Repeat("a & b < c and &copy; entity ", 300))
+	return telegramhtml.Render(strings.Repeat("a & b < c and &copy; entity ", 300))
 }
 
 func TestEntityDecoding(t *testing.T) {
-	if got, want := markdownToTelegramHtml("a &amp; b &copy; &#169; &lt;x&gt;"), "a &amp; b © © &lt;x&gt;"; got != want {
+	if got, want := telegramhtml.Render("a &amp; b &copy; &#169; &lt;x&gt;"), "a &amp; b © © &lt;x&gt;"; got != want {
 		t.Errorf("entities:\n got: %q\nwant: %q", got, want)
 	}
 	for _, in := range []string{
 		"[x](https://example.com/?a=1&b=2)",
 		"[x](https://example.com/?a=1&amp;b=2)",
 	} {
-		got := markdownToTelegramHtml(in)
+		got := telegramhtml.Render(in)
 		if !strings.Contains(got, `href="https://example.com/?a=1&amp;b=2"`) || strings.Contains(got, "&amp;amp;") {
 			t.Errorf("href entity handling for %q: %q", in, got)
 		}
 	}
 	// Code spans are literal: entities are not decoded inside them.
-	if got, want := markdownToTelegramHtml("`&amp;`"), "<code>&amp;amp;</code>"; got != want {
+	if got, want := telegramhtml.Render("`&amp;`"), "<code>&amp;amp;</code>"; got != want {
 		t.Errorf("code span:\n got: %q\nwant: %q", got, want)
 	}
 	// An escaped ampersand does not start an entity.
-	if got, want := markdownToTelegramHtml(`\&amp;`), "&amp;amp;"; got != want {
+	if got, want := telegramhtml.Render(`\&amp;`), "&amp;amp;"; got != want {
 		t.Errorf("escaped amp:\n got: %q\nwant: %q", got, want)
 	}
 }
@@ -254,7 +256,7 @@ func TestEmptyEntities(t *testing.T) {
 		"a <summary></summary> b":                    "a  b",
 		"a<summary>&nbsp;</summary>b":                "a\u00a0b",
 	} {
-		if got := markdownToTelegramHtml(in); got != want {
+		if got := telegramhtml.Render(in); got != want {
 			t.Errorf("%q:\n got: %q\nwant: %q", in, got, want)
 		}
 	}
@@ -276,7 +278,7 @@ func TestEmptyEntities(t *testing.T) {
 func TestMarkdownPreservesLiteralCode(t *testing.T) {
 	in := "```go\nfirst <tag>\n\n\n\nsecond &copy;\n```"
 	want := "<pre><code class=\"language-go\">first &lt;tag&gt;\n\n\n\nsecond &amp;copy;</code></pre>"
-	if got := markdownToTelegramHtml(in); got != want {
+	if got := telegramhtml.Render(in); got != want {
 		t.Errorf("code block changed: %q", got)
 	}
 }
@@ -284,7 +286,7 @@ func TestMarkdownPreservesLiteralCode(t *testing.T) {
 func TestMarkdownHandlesRawHTMLDetailsAndTable(t *testing.T) {
 	in := `<details data-label="a > b"><summary>Title</summary>**body** &lt;tag&gt;</details>` +
 		"\n\n" + `<table><tr><td>one<td>two<tr><td>three<td>four</table>`
-	got := markdownToTelegramHtml(in)
+	got := telegramhtml.Render(in)
 	assertValidTelegramHTML(t, got)
 	for _, want := range []string{
 		"<blockquote><b>Title</b>\n<b>body</b> &lt;tag&gt;</blockquote>",
@@ -311,14 +313,22 @@ func TestTruncateTelegramText(t *testing.T) {
 			}
 		})
 	}
-	if got := truncateTelegramText("short <b>text</b>", 4096, russian.truncationMarker); got != "short <b>text</b>" {
+	if got := telegramhtml.Truncate("short <b>text</b>", 4096, russian.truncationMarker); got != "short <b>text</b>" {
 		t.Errorf("short text must be unchanged, got %q", got)
 	}
 }
 
+func utf16Len(text string) int {
+	return len(utf16.Encode([]rune(text)))
+}
+
+func visibleUTF16Len(text string) int {
+	return utf16Len(html.UnescapeString(reAnyTag.ReplaceAllString(text, "")))
+}
+
 func assertTruncatedMessage(t *testing.T, in string, limit int) string {
 	t.Helper()
-	out := truncateTelegramText(in, limit, russian.truncationMarker)
+	out := telegramhtml.Truncate(in, limit, russian.truncationMarker)
 	if len(out) > 32768 || visibleUTF16Len(out) > limit {
 		t.Errorf("truncated message exceeds limits: %d raw bytes, %d visible units (limit %d)", len(out), visibleUTF16Len(out), limit)
 	}
@@ -376,7 +386,7 @@ func TestTruncateTelegramTextUsesVisibleLength(t *testing.T) {
 	if utf16Len(fits) <= 200 || visibleUTF16Len(fits) > 200 {
 		t.Fatalf("bad fixture: raw=%d visible=%d", utf16Len(fits), visibleUTF16Len(fits))
 	}
-	if got := truncateTelegramText(fits, 200, russian.truncationMarker); got != fits {
+	if got := telegramhtml.Truncate(fits, 200, russian.truncationMarker); got != fits {
 		t.Errorf("message within visible-text limit was truncated")
 	}
 
@@ -402,7 +412,7 @@ func TestTruncateTelegramTextUsesRawByteLimit(t *testing.T) {
 	}
 
 	atLimit := strings.Repeat("<b>x</b>", limit) // exactly 32,768 raw bytes
-	if got := truncateTelegramText(atLimit, limit, russian.truncationMarker); got != atLimit {
+	if got := telegramhtml.Truncate(atLimit, limit, russian.truncationMarker); got != atLimit {
 		t.Error("message exactly at both limits was truncated")
 	}
 }

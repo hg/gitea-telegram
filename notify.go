@@ -9,6 +9,7 @@ import (
 
 	"github.com/hg/gitea-telegram/internal/store"
 	"github.com/hg/gitea-telegram/internal/telegram"
+	"github.com/hg/gitea-telegram/internal/telegramhtml"
 )
 
 func (m *messageCatalog) notificationExtra(nt *store.Notification, silent bool) *telegram.SendMessageExtra {
@@ -30,7 +31,7 @@ func (a *App) sendNotification(ctx context.Context, nt *store.Notification, sile
 	message := messages.formatNotification(nt, a.cfg.GiteaURL)
 	attachments := downloadAttachments(ctx, a.gitea, message.Attachments)
 	extra := messages.notificationExtra(nt, silent)
-	text := truncateTelegramText(message.Text, 4096, messages.truncationMarker)
+	text := telegramhtml.Truncate(message.Text, 4096, messages.truncationMarker)
 
 	// Most users have only one subscribed chat, so resending logic
 	// stays simple: if delivery succeeded to at least one chat, the

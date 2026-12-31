@@ -1,9 +1,4 @@
-package main
-
-// Goldmark parses Gitea-flavoured Markdown. The renderer emits only
-// Telegram's HTML subset and never copies raw HTML or its attributes.
-
-//go:generate env UPDATE_CORPUS=1 go test -run TestGenerateCorpus -count=1 .
+package telegramhtml
 
 import (
 	"bufio"
@@ -11,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
@@ -24,212 +18,17 @@ import (
 )
 
 var (
-	htmlEscaper    = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 	markdownParser = goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 	reLang         = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
-	// A summary becomes bold text followed by a newline only if it has content.
-	reFormattingTag = regexp.MustCompile(`<(/?)(b|i|s|code|pre|blockquote|a|summary)(\s[^>]*)?>`)
 )
-
-func escapeHtml(s string) string {
-	return htmlEscaper.Replace(s)
-}
-
-func escapeAttr(s string) string {
-	return strings.ReplaceAll(escapeHtml(s), `"`, "&quot;")
-}
-
-func telegramPlainText(s string) string {
-	return html.UnescapeString(reFormattingTag.ReplaceAllString(s, ""))
-}
-
-// balanceTelegramHTML drops empty entities and closes open formatting,
-// including after truncation. Only the outermost blockquote is emitted.
-func balanceTelegramHTML(s string) string {
-	type openTag struct {
-		name      string
-		part      int
-		textCount int
-	}
-	var parts []string
-	var stack []openTag
-	var quoteDepth, textCount int
-	writeText := func(text string) {
-		if text != "" {
-			parts = append(parts, text)
-			if strings.TrimSpace(html.UnescapeString(text)) != "" {
-				textCount++
-			}
-		}
-	}
-	closeTag := func(tag openTag, summaryBreak bool) {
-		if tag.part >= 0 {
-			switch {
-			case tag.textCount == textCount:
-				parts[tag.part] = ""
-			case tag.name == "summary":
-				parts = append(parts, "</b>")
-				if summaryBreak {
-					parts = append(parts, "\n")
-				}
-			default:
-				parts = append(parts, "</"+tag.name+">")
-			}
-		}
-		if tag.name == "blockquote" {
-			quoteDepth--
-		}
-	}
-	last := 0
-	for _, m := range reFormattingTag.FindAllStringSubmatchIndex(s, -1) {
-		writeText(s[last:m[0]])
-		last = m[1]
-		name := s[m[4]:m[5]]
-		if m[2] == m[3] {
-			part := -1
-			if name != "blockquote" || quoteDepth == 0 {
-				part = len(parts)
-				tag := s[m[0]:m[1]]
-				if name == "summary" {
-					tag = "<b>"
-				}
-				parts = append(parts, tag)
-			}
-			stack = append(stack, openTag{name, part, textCount})
-			if name == "blockquote" {
-				quoteDepth++
-			}
-			continue
-		}
-		for i := len(stack) - 1; i >= 0; i-- {
-			if stack[i].name == name {
-				summaryBreak := name == "summary" && !strings.HasPrefix(s[last:], "\n")
-				for j := len(stack) - 1; j >= i; j-- {
-					closeTag(stack[j], j == i && summaryBreak)
-				}
-				stack = stack[:i]
-				break
-			}
-		}
-	}
-	writeText(s[last:])
-	for i := len(stack) - 1; i >= 0; i-- {
-		closeTag(stack[i], false)
-	}
-	return strings.Join(parts, "")
-}
-
-// utf16Len counts UTF-16 code units, including two for astral runes.
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if r > 0xFFFF {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
-
-func visibleUTF16Len(s string) int {
-	return utf16Len(telegramPlainText(s))
-}
-
-// The Bot API checks this byte limit before parsing markup.
-const telegramMaxTextBytes = 32 * 1024
-
-// truncateTelegramText takes balanced HTML from the notification renderer.
-// It leaves messages that fit both limits alone, and otherwise reserves
-// space for closing tags and an unformatted truncation marker.
-func truncateTelegramText(s string, limit int, marker string) string {
-	if len(s) <= telegramMaxTextBytes && visibleUTF16Len(s) <= limit {
-		return s
-	}
-	if limit <= utf16Len(marker) {
-		marker = ""
-	}
-	visibleBudget := limit - utf16Len(marker)
-	byteBudget := telegramMaxTextBytes - len(marker)
-
-	var visible, closingBytes int
-	var textEnd, textUnits, wordEnd, wordUnits int
-	scanEnd := min(len(s), byteBudget)
-	for offset := 0; offset < scanEnd; {
-		if s[offset] == '<' {
-			// Attribute values are escaped, so the first '>' ends the tag.
-			tagEnd := strings.IndexByte(s[offset:scanEnd], '>')
-			if tagEnd < 0 {
-				break
-			}
-			tag := s[offset : offset+tagEnd+1]
-			match := reFormattingTag.FindStringSubmatchIndex(tag)
-			if match == nil {
-				break
-			}
-			closerSize := len("</>") + match[5] - match[4]
-			if strings.HasPrefix(tag, "</") {
-				closingBytes -= closerSize
-			} else {
-				closingBytes += closerSize
-			}
-			offset += len(tag)
-			if offset+closingBytes > byteBudget {
-				break
-			}
-			continue
-		}
-
-		size, units, space := telegramTextToken(s[offset:])
-		if space {
-			wordEnd, wordUnits = textEnd, textUnits
-		}
-		if visible+units > visibleBudget || offset+size+closingBytes > byteBudget {
-			break
-		}
-		offset += size
-		visible += units
-		if !space {
-			textEnd, textUnits = offset, visible
-		}
-	}
-
-	// Prefer a nearby word or line boundary. An early separator must not
-	// force the rest of a long paragraph out of the message.
-	const maxWordBacktrack = 32
-	if wordEnd > 0 && textUnits-wordUnits <= min(maxWordBacktrack, visibleBudget/10) {
-		textEnd = wordEnd
-	}
-	if textEnd == 0 {
-		return strings.TrimSpace(marker)
-	}
-	return balanceTelegramHTML(s[:textEnd]) + marker
-}
-
-// telegramTextToken measures one escaped text rune or entity without
-// allowing a cut through a UTF-8 sequence or an entity.
-func telegramTextToken(s string) (size, units int, space bool) {
-	if s[0] == '&' {
-		if semi := strings.IndexByte(s[:min(len(s), 41)], ';'); semi > 0 {
-			entity := s[:semi+1]
-			if decoded := html.UnescapeString(entity); decoded != entity {
-				return len(entity), utf16Len(decoded), strings.TrimSpace(decoded) == ""
-			}
-		}
-	}
-	r, size := utf8.DecodeRuneInString(s)
-	if r > 0xFFFF {
-		return size, 2, false
-	}
-	return size, 1, unicode.IsSpace(r)
-}
 
 type markdownRenderer struct {
 	src          []byte
 	detailsDepth int
 }
 
-func markdownToTelegramHtml(raw string) string {
+// Render converts Gitea-flavoured Markdown to Telegram HTML without copying raw HTML.
+func Render(raw string) string {
 	r := markdownRenderer{src: []byte(raw)}
 	doc := markdownParser.Parse(text.NewReader(r.src))
 	return strings.TrimSpace(balanceTelegramHTML(strings.TrimSpace(r.children(doc, "\n\n"))))
@@ -257,18 +56,18 @@ func wrap(tag, body string) string {
 
 func renderLink(target, label string) string {
 	if label == "" {
-		label = escapeHtml(target)
+		label = EscapeText(target)
 	}
 	if target == "" {
 		return label
 	}
-	return `<a href="` + escapeAttr(target) + `">` + label + `</a>`
+	return `<a href="` + EscapeAttribute(target) + `">` + label + `</a>`
 }
 
 func renderText(value []byte, literal bool) string {
 	s := string(value)
 	if literal {
-		return escapeHtml(s)
+		return EscapeText(s)
 	}
 	if !strings.ContainsAny(s, "\\<>&\x00") {
 		return s
@@ -289,9 +88,9 @@ func (r *markdownRenderer) render(node ast.Node) string {
 	case *ast.List:
 		return r.list(n)
 	case *ast.CodeBlock:
-		return wrap("pre", escapeHtml(strings.TrimRight(string(n.Lines().Value(r.src)), "\n")))
+		return wrap("pre", EscapeText(strings.TrimRight(string(n.Lines().Value(r.src)), "\n")))
 	case *ast.FencedCodeBlock:
-		body := escapeHtml(strings.TrimRight(string(n.Lines().Value(r.src)), "\n"))
+		body := EscapeText(strings.TrimRight(string(n.Lines().Value(r.src)), "\n"))
 		if lang := string(n.Language(r.src)); body != "" && reLang.MatchString(lang) {
 			body = `<code class="language-` + lang + `">` + body + "</code>"
 		}
@@ -322,7 +121,7 @@ func (r *markdownRenderer) render(node ast.Node) string {
 			line := string(child.(*ast.Text).Value(r.src)) // Goldmark code spans contain text segments.
 			body.WriteString(strings.ReplaceAll(line, "\n", " "))
 		}
-		return wrap("code", escapeHtml(body.String()))
+		return wrap("code", EscapeText(body.String()))
 	case *ast.Emphasis:
 		if n.Level == 2 {
 			return wrap("b", r.children(n, ""))
@@ -333,14 +132,14 @@ func (r *markdownRenderer) render(node ast.Node) string {
 	case *ast.Link:
 		return renderLink(html.UnescapeString(string(n.Destination)), r.children(n, ""))
 	case *ast.Image:
-		label := escapeHtml(telegramPlainText(r.children(n, "")))
+		label := EscapeText(telegramPlainText(r.children(n, "")))
 		return renderLink(html.UnescapeString(string(n.Destination)), label)
 	case *ast.AutoLink:
 		target := html.UnescapeString(string(n.URL(r.src)))
 		if n.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(target), "mailto:") {
 			target = "mailto:" + target
 		}
-		return renderLink(target, escapeHtml(string(n.Label(r.src))))
+		return renderLink(target, EscapeText(string(n.Label(r.src))))
 	case *ast.HTMLBlock:
 		raw := n.Lines().Value(r.src)
 		if n.HasClosure() {
@@ -424,7 +223,7 @@ func renderTable(rows [][]string) string {
 		}
 		lines[i] = strings.TrimRight(strings.Join(row, "  "), " ")
 	}
-	return wrap("pre", escapeHtml(strings.Join(lines, "\n")))
+	return wrap("pre", EscapeText(strings.Join(lines, "\n")))
 }
 
 // Goldmark leaves HTML blocks opaque and may split a details section
@@ -442,9 +241,9 @@ func (r *markdownRenderer) rawHTML(raw string, block bool) string {
 			// be in the opaque HTML node. Parse only its text, never tags.
 			if block && r.detailsDepth > 0 && body != "" && !strings.ContainsRune(body, '<') {
 				before, after, _ := strings.Cut(source, body)
-				out.WriteString(before + markdownToTelegramHtml(body) + after)
+				out.WriteString(before + Render(body) + after)
 			} else {
-				out.WriteString(escapeHtml(string(tokenizer.Text())))
+				out.WriteString(EscapeText(string(tokenizer.Text())))
 			}
 		case xhtml.StartTagToken, xhtml.EndTagToken, xhtml.SelfClosingTagToken:
 			tag, _ := tokenizer.TagName()
@@ -489,7 +288,7 @@ func renderHTMLTable(tokenizer *xhtml.Tokenizer) string {
 	inCell := false
 	finishCell := func() {
 		if inCell {
-			row = append(row, escapeHtml(strings.Join(strings.Fields(cell.String()), " ")))
+			row = append(row, EscapeText(strings.Join(strings.Fields(cell.String()), " ")))
 			cell.Reset()
 			inCell = false
 		}
@@ -532,5 +331,5 @@ table:
 		}
 	}
 	finishRow()
-	return escapeHtml(strings.TrimSpace(looseText.String())) + renderTable(rows)
+	return EscapeText(strings.TrimSpace(looseText.String())) + renderTable(rows)
 }
