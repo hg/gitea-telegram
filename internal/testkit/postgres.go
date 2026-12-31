@@ -21,7 +21,8 @@ const giteaTestSchema = `
 CREATE TABLE public."user" (
     id bigint PRIMARY KEY,
     name text NOT NULL,
-    lower_name text NOT NULL
+    lower_name text NOT NULL,
+    language varchar(5)
 );
 CREATE TABLE public.repository (
     id bigint PRIMARY KEY,

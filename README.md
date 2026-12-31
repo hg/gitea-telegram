@@ -47,11 +47,13 @@ Google Calendar key is configured.
   notification status, token ownership, and issue watches). Setup therefore
   needs database permissions and several tokens and secrets — see
   [Installation](#installation).
-- The bot supports Russian and English and follows the sender's Telegram
-  profile language. It remembers the latest language it saw in each private
-  chat for notifications and sign-up until the bot restarts. Unknown and
-  unsupported languages, and notifications sent to group chats, use
-  `BOT_LANGUAGE` (`ru` by default; `en` is also supported).
+- The bot supports Russian and English. Notifications and sign-up
+  confirmations prefer the recipient's Gitea or Forgejo profile language,
+  which is available even after a restart. Replies to Telegram commands
+  and buttons follow the sender's Telegram profile. If the Gitea or
+  Forgejo profile has no supported language, the bot falls back to the
+  last language it saw in the private Telegram chat during this run,
+  or to `BOT_LANGUAGE` (`ru` by default; `en` is also supported).
 
 ## Installation
 

@@ -19,16 +19,18 @@ func TestOAuthSubscription(t *testing.T) {
 	t.Parallel()
 	const token = "new-token-12345678"
 	for _, tc := range []struct {
-		name         string
-		existing     bool
-		allowed      []string
-		mintToken    bool
-		language     string
-		notification string
+		name          string
+		existing      bool
+		allowed       []string
+		mintToken     bool
+		language      string
+		giteaLanguage string
+		notification  string
 	}{
-		{"subscribe in English", false, []string{"alice"}, true, "en-GB", "You're subscribed to notifications for `Alice`."},
-		{"renew token and keep existing settings", true, []string{"alice"}, true, "", "Вы подписаны на уведомления пользователя `Alice`."},
-		{"reject user outside allowlist", false, []string{"bob"}, false, "", "Пользователь не найден."},
+		{"subscribe in Telegram language when Gitea language is missing", false, []string{"alice"}, true, "en-GB", "", "You're subscribed to notifications for `Alice`."},
+		{"subscribe in Gitea profile language", false, []string{"alice"}, true, "", "en-US", "You're subscribed to notifications for `Alice`."},
+		{"renew token and keep existing settings", true, []string{"alice"}, true, "", "", "Вы подписаны на уведомления пользователя `Alice`."},
+		{"reject user outside allowlist", false, []string{"bob"}, false, "", "", "Пользователь не найден."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, telegram, gitea := newTestApp(t, tc.allowed, testkit.TelegramOK(), func(req testkit.GiteaRequest) testkit.GiteaReply {
@@ -36,7 +38,7 @@ func TestOAuthSubscription(t *testing.T) {
 				case "/login/oauth/access_token":
 					return testkit.GiteaJSON(200, map[string]string{"access_token": "oauth-access"})
 				case "/api/v1/user":
-					return testkit.GiteaJSON(200, map[string]any{"id": 1, "login": "Alice"})
+					return testkit.GiteaJSON(200, map[string]any{"id": 1, "login": "Alice", "language": tc.giteaLanguage})
 				case "/api/v1/users/Alice/tokens":
 					return testkit.GiteaJSON(201, map[string]string{"sha1": token})
 				}

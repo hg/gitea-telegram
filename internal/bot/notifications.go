@@ -35,6 +35,7 @@ func (a *Bot) sendNotification(ctx context.Context, nt *store.Notification, sile
 	}
 	translations := make(map[*localization.Catalog]delivery)
 	var attachments []notification.DownloadedAttachment
+	profileMessages := localization.ForProfile(nt.ReceiverLanguage, nil)
 
 	// Most users have only one subscribed chat, so resending logic
 	// stays simple: if delivery succeeded to at least one chat, the
@@ -42,7 +43,10 @@ func (a *Bot) sendNotification(ctx context.Context, nt *store.Notification, sile
 	sent := false
 
 	for _, chatID := range nt.ChatIDs {
-		messages := a.ChatMessages(chatID)
+		messages := profileMessages
+		if messages == nil {
+			messages = a.ChatMessages(chatID)
+		}
 		prepared, ok := translations[messages]
 		if !ok {
 			message := notification.Format(messages, nt, a.cfg.GiteaURL)

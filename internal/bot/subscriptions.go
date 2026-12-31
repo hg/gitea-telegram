@@ -6,17 +6,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hg/gitea-telegram/internal/localization"
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
 const settingNotifyAlways = "notify_always"
 
 func (a *Bot) SubscribeUser(ctx context.Context, authToken string, chatID int64) error {
-	messages := a.ChatMessages(chatID)
 	user, err := a.gitea.GetUser(ctx, authToken)
 	if err != nil {
 		return err
 	}
+	messages := localization.ForProfile(user.Language, a.ChatMessages(chatID))
 	username := user.UsernameOrLogin()
 	if username == "" ||
 		(a.cfg.AllowedUsernames != nil && !slices.Contains(a.cfg.AllowedUsernames, strings.ToLower(username))) {

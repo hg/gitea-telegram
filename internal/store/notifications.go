@@ -24,31 +24,31 @@ const (
 )
 
 type Notification struct {
-	ID          int64
-	ReceiverID  int64
-	RepoName    string
-	ProjectID   int64
-	IssueID     int64
-	IssueIndex  int64
-	IssueName   string
-	IssueClosed bool
-	IsPull      bool
-	AuthorName  *string
-	CommentText *string
-	CommentType *int32
-	ChatIDs     []int64
+	ID               int64
+	ReceiverID       int64
+	ReceiverLanguage string
+	RepoName         string
+	ProjectID        int64
+	IssueID          int64
+	IssueIndex       int64
+	IssueName        string
+	IssueClosed      bool
+	IsPull           bool
+	AuthorName       *string
+	CommentText      *string
+	CommentType      *int32
+	ChatIDs          []int64
 }
 
 func notificationsSQL(withAllowlist bool) string {
-	joinReceiver := ""
 	filterReceiver := ""
 	if withAllowlist {
-		joinReceiver = `JOIN "user" receiver ON receiver.id = nt.user_id`
 		filterReceiver = `AND receiver.lower_name = ANY($2::text[])`
 	}
 	return fmt.Sprintf(`
     SELECT nt.id                       AS id,
            nt.user_id                  AS receiver_id,
+           COALESCE(receiver.language, '') AS receiver_language,
            repository.owner_name
                || '/'
                || repository.name      AS repo_name,
@@ -63,7 +63,7 @@ func notificationsSQL(withAllowlist bool) string {
            comment.type                AS comment_type,
            ARRAY_AGG(sub.chat_id)      AS chat_ids
     FROM notification nt
-             %s
+             JOIN "user" receiver ON receiver.id = nt.user_id
              JOIN telegram.subscription sub ON sub.user_id = nt.user_id
              JOIN repository ON repository.id = nt.repo_id
              JOIN issue ON issue.id = nt.issue_id
@@ -75,9 +75,9 @@ func notificationsSQL(withAllowlist bool) string {
            comment.type IN (%s))
       AND nt.updated_unix >= EXTRACT(EPOCH FROM NOW() - INTERVAL '1w')
       AND (NOT $1 OR sub.notify_always)
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
     ORDER BY 1
-`, joinReceiver, NotificationUnread, filterReceiver, "0,1,2,9,27,28,22,21,32")
+`, NotificationUnread, filterReceiver, "0,1,2,9,27,28,22,21,32")
 }
 
 func (s *Store) GetNotifications(ctx context.Context, silent bool) ([]Notification, error) {
@@ -95,7 +95,7 @@ func (s *Store) GetNotifications(ctx context.Context, silent bool) ([]Notificati
 	for rows.Next() {
 		var n Notification
 		var id, receiverID, projectID, issueID, issueIndex int32
-		if err := rows.Scan(&id, &receiverID, &n.RepoName, &projectID, &issueID, &issueIndex,
+		if err := rows.Scan(&id, &receiverID, &n.ReceiverLanguage, &n.RepoName, &projectID, &issueID, &issueIndex,
 			&n.IssueName, &n.IssueClosed, &n.IsPull, &n.AuthorName, &n.CommentText, &n.CommentType, &n.ChatIDs); err != nil {
 			return nil, err
 		}

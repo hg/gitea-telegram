@@ -173,6 +173,7 @@ func TestPollLocalizesNotificationsPerChat(t *testing.T) {
 		return testkit.GiteaReply{ContentType: "text/plain", Body: "attachment bytes"}
 	})
 	seedNotification(t, app.pool, "Please review. [notes.txt](attachments/11111111-1111-1111-1111-111111111111)")
+	testkit.Exec(t, app.pool, `UPDATE public."user" SET language = 'de-DE' WHERE id = 1`)
 	testkit.Exec(t, app.pool, `INSERT INTO telegram.subscription(user_id, chat_id) VALUES (1, 101)`)
 
 	update := testkit.TextUpdate("/subscribe", 1)
@@ -208,6 +209,36 @@ func TestPollLocalizesNotificationsPerChat(t *testing.T) {
 		t.Errorf("want one download shared by two deliveries: Gitea=%v, Telegram=%v", gitea.Calls(), fake.Calls())
 	}
 	assertNotificationStatus(t, app.pool, 1, store.NotificationRead)
+}
+
+func TestPollUsesGiteaProfileLanguageWithoutTelegramUpdate(t *testing.T) {
+	app, fake, gitea := newTestApp(t, []string{"alice", "bob"}, func(call testkit.TelegramCall) testkit.TelegramReply {
+		return testkit.MessageResult(int64(call.Params["chat_id"].(float64)))
+	}, nil)
+	seedNotification(t, app.pool, "Please review.")
+	testkit.Exec(t, app.pool, `UPDATE public."user" SET language = 'en-US' WHERE id = 1`)
+	testkit.Exec(t, app.pool, `UPDATE public."user" SET language = 'ru-RU' WHERE id = 2`)
+
+	// The new bot has no remembered Telegram languages.
+	app.processNotifications(t.Context())
+
+	sends := methodCalls(fake, "sendMessage")
+	if len(sends) != 2 {
+		t.Fatalf("want two notifications, got %v", sends)
+	}
+	want := map[float64]string{100: "<b>Comment:</b>", 200: "<b>Комментарий:</b>"}
+	for _, send := range sends {
+		chatID, _ := send.Params["chat_id"].(float64)
+		text, _ := send.Params["text"].(string)
+		event, ok := want[chatID]
+		if !ok || !strings.Contains(text, event) {
+			t.Errorf("notification for chat %.0f = %q, want event %q", chatID, text, event)
+		}
+		delete(want, chatID)
+	}
+	if len(gitea.Calls()) != 0 {
+		t.Errorf("profile language should come from the notification query, got Gitea calls %v", gitea.Calls())
+	}
 }
 
 func TestPollDoesNotResendWhenSavingDeliveredMessageFails(t *testing.T) {

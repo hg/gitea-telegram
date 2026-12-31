@@ -1,12 +1,12 @@
 package store_test
 
 import (
-	"github.com/hg/gitea-telegram/internal/testkit"
 	"maps"
 	"slices"
 	"testing"
 
 	"github.com/hg/gitea-telegram/internal/store"
+	"github.com/hg/gitea-telegram/internal/testkit"
 )
 
 func TestMain(m *testing.M) { testkit.RunPostgresTests(m) }
@@ -16,7 +16,7 @@ func TestGetNotifications(t *testing.T) {
 	pool, _ := testkit.NewDB(t, "../../schema.sql")
 	allowed := store.New(pool, []string{"alice"})
 	testkit.SeedBasic(t, pool)
-	testkit.Exec(t, pool, `UPDATE public."user" SET name = 'Alice' WHERE id = 1`)
+	testkit.Exec(t, pool, `UPDATE public."user" SET name = 'Alice', language = 'en-US' WHERE id = 1`)
 	testkit.Exec(t, pool, `INSERT INTO public.comment(id, issue_id, poster_id, content, type) VALUES
 		(1000, 101, 2, 'please review', 21),
 		(1001, 100, 2, '', 1),
@@ -62,13 +62,13 @@ func TestGetNotifications(t *testing.T) {
 				chats[n.ID] = n.ChatIDs
 				switch n.ID {
 				case 1:
-					if n.ReceiverID != 1 || !n.IsPull || n.RepoName != "acme/widgets" || n.IssueIndex != 8 ||
+					if n.ReceiverID != 1 || n.ReceiverLanguage != "en-US" || !n.IsPull || n.RepoName != "acme/widgets" || n.IssueIndex != 8 ||
 						(n.AuthorName == nil || *n.AuthorName != "bob") || (n.CommentText == nil || *n.CommentText != "please review") ||
 						n.CommentType == nil || *n.CommentType != store.CommentTypeCode {
 						t.Errorf("code notification = %+v", n)
 					}
 				case 2:
-					if n.CommentText != nil || n.CommentType == nil || *n.CommentType != store.CommentTypeReopen {
+					if n.ReceiverLanguage != "" || n.CommentText != nil || n.CommentType == nil || *n.CommentType != store.CommentTypeReopen {
 						t.Errorf("empty reopen comment = %+v", n)
 					}
 				case 3, 4:
