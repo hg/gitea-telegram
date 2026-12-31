@@ -27,6 +27,7 @@ func newHTTPTestApp(t *testing.T, cfg *Config,
 		}
 	}
 	cfg.GiteaToken = "svc-token"
+	cfg.Messages = &russian
 	cfg.GiteaAuthBasic = "basiccreds"
 	cfg.OAuthClientID = "cid"
 	cfg.OAuthClientSecret = "csecret"

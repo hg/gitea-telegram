@@ -16,6 +16,7 @@ type Config struct {
 	GiteaURL string // always ends with "/"
 
 	TelegramToken string
+	Messages      *messageCatalog
 
 	OAuthClientID     string
 	OAuthClientSecret string
@@ -115,9 +116,14 @@ func loadConfig() (*Config, error) {
 	if strings.TrimSpace(os.Getenv("OAUTH_STATE_SECRET")) == "" {
 		return nil, fmt.Errorf("OAUTH_STATE_SECRET is empty")
 	}
+	messages, err := loadMessages(os.Getenv("BOT_LANGUAGE"))
+	if err != nil {
+		return nil, err
+	}
 	cfg := &Config{
 		GiteaURL:                giteaURL,
 		TelegramToken:           os.Getenv("TELEGRAM_TOKEN"),
+		Messages:                messages,
 		OAuthClientID:           os.Getenv("OAUTH_CLIENT_ID"),
 		OAuthClientSecret:       os.Getenv("OAUTH_CLIENT_SECRET"),
 		OAuthStateSecret:        os.Getenv("OAUTH_STATE_SECRET"),

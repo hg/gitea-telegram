@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -95,7 +96,7 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 	update.Message.ReplyToMessage = &tg.Message{MessageID: 10}
 	app.bot.HandleUpdate(t.Context(), update)
 	edits := methodCalls(telegram, "editMessageText")
-	if len(edits) != 1 || edits[0].Params["text"] != msgCommentSaved(commentURL, []string{"bob"}) ||
+	if len(edits) != 1 || edits[0].Params["text"] != russian.commentSaved(commentURL, []string{"bob"}) ||
 		edits[0].Params["message_id"] != float64(50) {
 		t.Fatalf("comment confirmation edit = %+v", edits)
 	}
@@ -126,11 +127,11 @@ func TestReplyEditAndDeleteGiteaComment(t *testing.T) {
 			}
 		}
 	}
-	if texts := sendTexts(telegram); !slices.Equal(texts, []string{msgCommentSaved(commentURL, nil), msgCommentEdited(commentURL)}) {
+	if texts := sendTexts(telegram); !slices.Equal(texts, []string{russian.commentSaved(commentURL, nil), fmt.Sprintf(russian.commentEditedFormat, commentURL)}) {
 		t.Errorf("comment confirmations = %q", texts)
 	}
 	edits = methodCalls(telegram, "editMessageText")
-	if len(edits) != 2 || edits[1].Params["text"] != msgCommentDeleted {
+	if len(edits) != 2 || edits[1].Params["text"] != russian.commentDeleted {
 		t.Errorf("comment deletion confirmation = %+v", edits)
 	}
 }
@@ -141,7 +142,7 @@ func TestReplyDoesNotPostWithoutNotificationMapping(t *testing.T) {
 	update.Message.ReplyToMessage = &tg.Message{MessageID: 999}
 	app.bot.HandleUpdate(t.Context(), update)
 
-	if texts := sendTexts(telegram); !slices.Equal(texts, []string{msgCommentRequirementsNotFound}) {
+	if texts := sendTexts(telegram); !slices.Equal(texts, []string{russian.commentRequirementsNotFound}) {
 		t.Errorf("replies = %q", texts)
 	}
 	if calls := gitea.snapshot(); len(calls) != 0 {
@@ -177,13 +178,13 @@ func TestStopwatchButtons(t *testing.T) {
 
 	app.bot.HandleUpdate(t.Context(), cbUpdate("startIssue 1 100", fakeChatID))
 	started := methodCalls(telegram, "sendMessage")
-	if len(started) != 1 || started[0].Params["text"] != msgStopwatchStarted("Something broke") {
+	if len(started) != 1 || started[0].Params["text"] != fmt.Sprintf(russian.stopwatchStartedFormat, "Something broke") {
 		t.Fatalf("start confirmation = %+v", started)
 	}
 	stopButton := assertCallbackButtons(t, started[0], "stopIssue 1 100")[0]
 	app.bot.HandleUpdate(t.Context(), cbUpdate(stopButton, fakeChatID))
 	stopped := methodCalls(telegram, "sendMessage")
-	if len(stopped) != 2 || stopped[1].Params["text"] != msgStopwatchStopped("Something broke") {
+	if len(stopped) != 2 || stopped[1].Params["text"] != fmt.Sprintf(russian.stopwatchStoppedFormat, "Something broke") {
 		t.Fatalf("stop confirmation = %+v", stopped)
 	}
 	assertCallbackButtons(t, stopped[1], "startIssue 1 100")
@@ -233,7 +234,7 @@ func TestUnsubscribeIssueFallsBackToDatabase(t *testing.T) {
 					t.Errorf("watch for user %d = %v, err=%v; want %v", userID, watching, err, want)
 				}
 			}
-			if texts := sendTexts(telegram); !slices.Equal(texts, []string{msgIssueUnsubbed("Something broke")}) {
+			if texts := sendTexts(telegram); !slices.Equal(texts, []string{fmt.Sprintf(russian.issueUnsubbedFormat, "Something broke")}) {
 				t.Errorf("unsubscribe confirmation = %q", texts)
 			}
 		})
@@ -249,13 +250,13 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 
 	app.bot.HandleUpdate(t.Context(), textUpdate("/settings", 1))
 	settings := methodCalls(telegram, "sendMessage")
-	if len(settings) != 1 || settings[0].Params["text"] != msgChooseSubscription {
+	if len(settings) != 1 || settings[0].Params["text"] != russian.chooseSubscription {
 		t.Fatalf("settings menu = %+v", settings)
 	}
 	assertCallbackButtons(t, settings[0], "settings-user 1", "settings-user 2")
 	app.bot.HandleUpdate(t.Context(), cbUpdate("settings-user 1", fakeChatID))
 	settings = methodCalls(telegram, "sendMessage")
-	if len(settings) != 2 || settings[1].Params["text"] != msgUserSettings("alice") {
+	if len(settings) != 2 || settings[1].Params["text"] != fmt.Sprintf(russian.userSettingsFormat, "alice") {
 		t.Fatalf("user settings = %+v", settings)
 	}
 	toggle := assertCallbackButtons(t, settings[1], "toggle 1 notify_always")[0]
@@ -281,15 +282,15 @@ func TestChatSettingsAndUnsubscribeAffectOnlySelectedSubscription(t *testing.T) 
 
 	app.bot.HandleUpdate(t.Context(), textUpdate("/unsubscribe", 2))
 	menu := methodCalls(telegram, "sendMessage")
-	if len(menu) != 5 || menu[2].Params["text"] != msgTimeOffNotificationsDisabled ||
-		menu[3].Params["text"] != msgTimeOffNotificationsEnabled || menu[4].Params["text"] != msgChooseUserToUnsub {
+	if len(menu) != 5 || menu[2].Params["text"] != russian.timeOffNotificationsDisabled ||
+		menu[3].Params["text"] != russian.timeOffNotificationsEnabled || menu[4].Params["text"] != russian.chooseUserToUnsub {
 		t.Fatalf("toggle confirmation and unsubscribe menu = %+v", menu)
 	}
 	assertCallbackButtons(t, menu[4], "unsubUser 1", "unsubUser 2")
 	app.bot.HandleUpdate(t.Context(), cbUpdate("unsubUser 1", fakeChatID))
 	assertSubscriptions(fakeChatID, map[int64]bool{2: true})
 	assertSubscriptions(otherChat, map[int64]bool{1: true})
-	if texts := sendTexts(telegram); len(texts) != 6 || texts[5] != msgUnsubSuccess {
+	if texts := sendTexts(telegram); len(texts) != 6 || texts[5] != russian.unsubSuccess {
 		t.Errorf("unsubscribe confirmation = %q", texts)
 	}
 }

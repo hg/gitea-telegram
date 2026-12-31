@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,9 +23,9 @@ func TestOAuthSubscription(t *testing.T) {
 		mintToken    bool
 		notification string
 	}{
-		{"subscribe", false, []string{"alice"}, true, msgSubscribed("Alice")},
-		{"renew token and keep existing settings", true, []string{"alice"}, true, msgSubscribed("Alice")},
-		{"reject user outside allowlist", false, []string{"bob"}, false, msgUserNotFound},
+		{"subscribe", false, []string{"alice"}, true, fmt.Sprintf(russian.subscribedFormat, "Alice")},
+		{"renew token and keep existing settings", true, []string{"alice"}, true, fmt.Sprintf(russian.subscribedFormat, "Alice")},
+		{"reject user outside allowlist", false, []string{"bob"}, false, russian.userNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, telegram, gitea := newTestApp(t, tc.allowed, tgOK(), func(req recordedGiteaRequest) giteaReply {

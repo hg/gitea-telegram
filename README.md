@@ -22,8 +22,8 @@ English version is [below](#english).
   нужной функциональности, а переделывать хорошо работающий пять лет бот у меня
   нет желания.
 - Поддерживается только Gitea/Forgejo поверх PostgreSQL.
-- Бот не переведён на другие языки, и в коде ничего для этого нет. Локализация
-  потребует вкручивания чего-то вроде `i18next`.
+- Сообщения вынесены в каталог переводов; пока доступен только русский язык
+  (`BOT_LANGUAGE=ru`, значение по умолчанию).
 
 ## Установка
 
@@ -205,7 +205,9 @@ configured, Kazakh public holidays arrive without a sound (weekdays
   notification status, token ownership, and issue watches). Setup
   therefore needs database permissions and several tokens/secrets — see
   Installation.
-- Bot messages are in Russian; there is no localization framework.
+- Only Russian is bundled (`BOT_LANGUAGE=ru`, the default). User-facing
+  strings live in `messages_ru.go`; translations can be added as new message
+  catalogs.
 - The time-off rules are hardcoded (Asia/Almaty, weekdays 08:00–19:00,
   Kazakh holidays) — see `timeoff.go` if you need different ones.
 

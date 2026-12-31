@@ -18,6 +18,7 @@ func isolatedConfigEnv(t *testing.T) string {
 		"OAUTH_STATE_SECRET", "WEB_SERVER_PORT", "NOTIFICATION_CHECK_PERIOD",
 		"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASS", "GITEA_TOKEN",
 		"GITEA_AUTH_BASIC", "GOOGLE_API_KEY", "ALLOWED_GITEA_USERNAMES", "NODE_ENV",
+		"BOT_LANGUAGE",
 	} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
@@ -57,6 +58,24 @@ func TestLoadConfigPrecedence(t *testing.T) {
 	}
 	if cfg.OAuthStateSecret != "test-secret" {
 		t.Error("OAuth state secret did not load from the quoted .env.local value")
+	}
+	if cfg.Messages != &russian {
+		t.Error("default message catalog is not Russian")
+	}
+}
+
+func TestLoadConfigMessageLanguage(t *testing.T) {
+	isolatedConfigEnv(t)
+	t.Setenv("GITEA_URL", "https://gitea.test/")
+	t.Setenv("NODE_ENV", "production")
+	t.Setenv("OAUTH_STATE_SECRET", "test-secret")
+	t.Setenv("BOT_LANGUAGE", "ru")
+	if cfg, err := loadConfig(); err != nil || cfg.Messages != &russian {
+		t.Fatalf("loading Russian catalog: %v", err)
+	}
+	t.Setenv("BOT_LANGUAGE", "en")
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "BOT_LANGUAGE") {
+		t.Fatalf("error = %v, want unsupported language rejection", err)
 	}
 }
 

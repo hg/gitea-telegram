@@ -43,7 +43,7 @@ func (a *App) getHelp(c *telegram.Context) error {
 	}
 	var b strings.Builder
 	for _, cmd := range commands {
-		fmt.Fprintf(&b, "/%s — %s\n", cmd.Command, cmd.Description)
+		fmt.Fprintf(&b, a.cfg.Messages.helpCommandFormat, cmd.Command, cmd.Description)
 	}
 	_, err = c.Reply(b.String(), nil)
 	return err
@@ -59,7 +59,7 @@ func (a *App) registerHandlers() {
 
 	bot.OnError(func(c *telegram.Context, orig error) {
 		slog.Error("response handler failed", "error", orig)
-		if _, err := c.Reply(msgRequestFailed, nil); err != nil {
+		if _, err := c.Reply(a.cfg.Messages.requestFailed, nil); err != nil {
 			slog.Error("could not send error notification", "error", err)
 		}
 	})

@@ -18,7 +18,7 @@ func (a *App) subscribeUser(ctx context.Context, authToken string, chatID int64)
 	username := user.UsernameOrLogin()
 	if username == "" ||
 		(a.cfg.AllowedUsernames != nil && !allowedContains(a.cfg.AllowedUsernames, strings.ToLower(username))) {
-		_, err := a.bot.SendMessage(ctx, chatID, msgUserNotFound, nil)
+		_, err := a.bot.SendMessage(ctx, chatID, a.cfg.Messages.userNotFound, nil)
 		return err
 	}
 
@@ -37,7 +37,7 @@ func (a *App) subscribeUser(ctx context.Context, authToken string, chatID int64)
 	}
 	token := resp.SHA1
 	if token == "" {
-		_, err := a.bot.SendMessage(ctx, chatID, msgTokenCreationFailed, nil)
+		_, err := a.bot.SendMessage(ctx, chatID, a.cfg.Messages.tokenCreationFailed, nil)
 		return err
 	}
 
@@ -48,7 +48,7 @@ func (a *App) subscribeUser(ctx context.Context, authToken string, chatID int64)
 		return err
 	}
 
-	_, err = a.bot.SendMessage(ctx, chatID, msgSubscribed(username), &telegram.SendMessageExtra{ParseMode: "Markdown"})
+	_, err = a.bot.SendMessage(ctx, chatID, fmt.Sprintf(a.cfg.Messages.subscribedFormat, username), &telegram.SendMessageExtra{ParseMode: "Markdown"})
 	return err
 }
 
@@ -58,14 +58,14 @@ func (a *App) listUnsubscribeUsers(c *telegram.Context) error {
 		return err
 	}
 	if len(users) == 0 {
-		_, err := c.Reply(msgNoUsersToUnsub, nil)
+		_, err := c.Reply(a.cfg.Messages.noUsersToUnsub, nil)
 		return err
 	}
 	buttons := make([][]telegram.InlineKeyboardButton, len(users))
 	for i, u := range users {
 		buttons[i] = []telegram.InlineKeyboardButton{callbackButton(u.UserName, fmt.Sprintf("%s %d", actionUnsubUser, u.UserID))}
 	}
-	_, err = c.Reply(msgChooseUserToUnsub, &telegram.SendMessageExtra{ReplyMarkup: inlineKeyboard(buttons)})
+	_, err = c.Reply(a.cfg.Messages.chooseUserToUnsub, &telegram.SendMessageExtra{ReplyMarkup: inlineKeyboard(buttons)})
 	return err
 }
 
@@ -82,15 +82,15 @@ func (a *App) unsubscribeUser(c *telegram.Context) error {
 		return err
 	}
 	if ok {
-		_, err := c.Reply(msgUnsubSuccess, nil)
+		_, err := c.Reply(a.cfg.Messages.unsubSuccess, nil)
 		return err
 	}
-	_, err = c.Reply(msgUnsubNotFound, nil)
+	_, err = c.Reply(a.cfg.Messages.unsubNotFound, nil)
 	return err
 }
 
 func (a *App) startSubscription(c *telegram.Context) error {
-	_, err := c.Reply(msgLoginOauth(c.Chat.ID, a.cfg.OAuthStartURL), &telegram.SendMessageExtra{
+	_, err := c.Reply(fmt.Sprintf(a.cfg.Messages.loginOAuthFormat, a.cfg.OAuthStartURL, c.Chat.ID), &telegram.SendMessageExtra{
 		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		ParseMode:          "Markdown",
 	})
@@ -117,17 +117,17 @@ func (a *App) toggleSetting(c *telegram.Context) error {
 			return err
 		}
 		if result == nil {
-			_, err := c.Reply(msgSettingToggleFailed, nil)
+			_, err := c.Reply(a.cfg.Messages.settingToggleFailed, nil)
 			return err
 		}
 		if *result {
-			_, err := c.Reply(msgTimeOffNotificationsEnabled, nil)
+			_, err := c.Reply(a.cfg.Messages.timeOffNotificationsEnabled, nil)
 			return err
 		}
-		_, err = c.Reply(msgTimeOffNotificationsDisabled, nil)
+		_, err = c.Reply(a.cfg.Messages.timeOffNotificationsDisabled, nil)
 		return err
 	default:
-		_, err := c.Reply(msgUnknownSetting, nil)
+		_, err := c.Reply(a.cfg.Messages.unknownSetting, nil)
 		return err
 	}
 }
@@ -149,7 +149,7 @@ func (a *App) settings(c *telegram.Context) error {
 		return err
 	}
 	if len(subs) == 0 {
-		_, err := c.Reply(msgNoSubscriptions, nil)
+		_, err := c.Reply(a.cfg.Messages.noSubscriptions, nil)
 		return err
 	}
 	if len(subs) == 1 {
@@ -159,7 +159,7 @@ func (a *App) settings(c *telegram.Context) error {
 	for i, sub := range subs {
 		keys[i] = []telegram.InlineKeyboardButton{callbackButton("@"+sub.UserName, fmt.Sprintf("%s %d", actionSettingsUser, sub.UserID))}
 	}
-	_, err = c.Reply(msgChooseSubscription, &telegram.SendMessageExtra{ReplyMarkup: inlineKeyboard(keys)})
+	_, err = c.Reply(a.cfg.Messages.chooseSubscription, &telegram.SendMessageExtra{ReplyMarkup: inlineKeyboard(keys)})
 	return err
 }
 
@@ -169,12 +169,12 @@ func (a *App) subscriptionSettings(c *telegram.Context, userID int64) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(msgUserNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.userNotFound, nil)
 		return err
 	}
-	_, err = c.Reply(msgUserSettings(user.Name), &telegram.SendMessageExtra{
+	_, err = c.Reply(fmt.Sprintf(a.cfg.Messages.userSettingsFormat, user.Name), &telegram.SendMessageExtra{
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
-			{callbackButton(msgTimeOffNotifications, fmt.Sprintf("%s %d %s", actionToggle, userID, settingNotifyAlways))},
+			{callbackButton(a.cfg.Messages.timeOffNotifications, fmt.Sprintf("%s %d %s", actionToggle, userID, settingNotifyAlways))},
 		}),
 	})
 	return err

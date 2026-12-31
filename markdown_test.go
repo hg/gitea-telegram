@@ -143,7 +143,7 @@ func renderCorpusCase(t *testing.T, c corpusCase) corpusOutput {
 	if err != nil {
 		t.Fatalf("case %s: %v", c.Name, err)
 	}
-	msg := formatMessage(nt, "https://example.com/")
+	msg := russian.formatNotification(nt, "https://example.com/")
 	out := corpusOutput{Text: msg.Text, Attachments: make([]corpusAttachment, 0, len(msg.Attachments))}
 	for _, a := range msg.Attachments {
 		out.Attachments = append(out.Attachments, corpusAttachment{URL: a.URL, Filename: a.Filename, Image: a.Image})
@@ -262,7 +262,7 @@ func TestEmptyEntities(t *testing.T) {
 	nt := &Notification{
 		RepoName: "acme/widgets", IssueIndex: 42, IssueName: "Something broke",
 	}
-	msg := formatMessage(nt, "https://example.com/")
+	msg := russian.formatNotification(nt, "https://example.com/")
 	if strings.Contains(msg.Text, `<a href="https://example.com/"></a>`) {
 		t.Errorf("empty author link in %q", msg.Text)
 	}
@@ -309,14 +309,14 @@ func TestTruncateTelegramText(t *testing.T) {
 			}
 		})
 	}
-	if got := truncateTelegramText("short <b>text</b>", 4096); got != "short <b>text</b>" {
+	if got := truncateTelegramText("short <b>text</b>", 4096, russian.truncationMarker); got != "short <b>text</b>" {
 		t.Errorf("short text must be unchanged, got %q", got)
 	}
 }
 
 func assertTruncatedMessage(t *testing.T, in string, limit int) string {
 	t.Helper()
-	out := truncateTelegramText(in, limit)
+	out := truncateTelegramText(in, limit, russian.truncationMarker)
 	if len(out) > 32768 || visibleUTF16Len(out) > limit {
 		t.Errorf("truncated message exceeds limits: %d raw bytes, %d visible units (limit %d)", len(out), visibleUTF16Len(out), limit)
 	}
@@ -324,7 +324,7 @@ func assertTruncatedMessage(t *testing.T, in string, limit int) string {
 		t.Fatal("truncation split a UTF-8 rune")
 	}
 	assertValidTelegramHTML(t, out)
-	prefix, found := strings.CutSuffix(out, truncationMarker)
+	prefix, found := strings.CutSuffix(out, russian.truncationMarker)
 	if !found {
 		t.Fatal("truncation marker missing after the formatted text")
 	}
@@ -354,7 +354,7 @@ func TestTruncateFullNotification(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			nt.CommentText = &comment
-			msg := formatMessage(nt, "https://example.com/")
+			msg := russian.formatNotification(nt, "https://example.com/")
 			out := assertTruncatedMessage(t, msg.Text, 4096)
 			for _, want := range []string{"acme/widgets", "alice", "#42 «Something broke»", body} {
 				if !strings.Contains(out, want) {
@@ -374,14 +374,14 @@ func TestTruncateTelegramTextUsesVisibleLength(t *testing.T) {
 	if utf16Len(fits) <= 200 || visibleUTF16Len(fits) > 200 {
 		t.Fatalf("bad fixture: raw=%d visible=%d", utf16Len(fits), visibleUTF16Len(fits))
 	}
-	if got := truncateTelegramText(fits, 200); got != fits {
+	if got := truncateTelegramText(fits, 200, russian.truncationMarker); got != fits {
 		t.Errorf("message within visible-text limit was truncated")
 	}
 
 	// Each entity uses one visible unit. The cut must leave it intact.
 	const limit = 100
 	entities := strings.Repeat("&amp;", 150)
-	want := strings.Repeat("&amp;", limit-utf16Len(truncationMarker)) + truncationMarker
+	want := strings.Repeat("&amp;", limit-utf16Len(russian.truncationMarker)) + russian.truncationMarker
 	if got := assertTruncatedMessage(t, entities, limit); got != want {
 		t.Errorf("truncation did not fill the budget with complete entities: %q", got)
 	}
@@ -400,16 +400,16 @@ func TestTruncateTelegramTextUsesRawByteLimit(t *testing.T) {
 	}
 
 	atLimit := strings.Repeat("<b>x</b>", limit) // exactly 32,768 raw bytes
-	if got := truncateTelegramText(atLimit, limit); got != atLimit {
+	if got := truncateTelegramText(atLimit, limit, russian.truncationMarker); got != atLimit {
 		t.Error("message exactly at both limits was truncated")
 	}
 }
 
 func TestTruncateTelegramTextPrefersNearbyWordBreak(t *testing.T) {
 	const limit = 120
-	head := "<b>" + strings.Repeat("x", limit-utf16Len(truncationMarker)-4) + "</b>"
+	head := "<b>" + strings.Repeat("x", limit-utf16Len(russian.truncationMarker)-4) + "</b>"
 	in := head + " " + strings.Repeat("y", 100)
-	if got := assertTruncatedMessage(t, in, limit); got != head+truncationMarker {
+	if got := assertTruncatedMessage(t, in, limit); got != head+russian.truncationMarker {
 		t.Errorf("expected a clean cutoff before the last word: %q", got)
 	}
 }

@@ -136,20 +136,16 @@ func visibleUTF16Len(s string) int {
 	return utf16Len(telegramPlainText(s))
 }
 
-const (
-	truncationMarker = "\n… (обрезано)"
-	// The Bot API checks this byte limit before parsing markup.
-	telegramMaxTextBytes = 32 * 1024
-)
+// The Bot API checks this byte limit before parsing markup.
+const telegramMaxTextBytes = 32 * 1024
 
 // truncateTelegramText takes balanced HTML from the notification renderer.
 // It leaves messages that fit both limits alone, and otherwise reserves
 // space for closing tags and an unformatted truncation marker.
-func truncateTelegramText(s string, limit int) string {
+func truncateTelegramText(s string, limit int, marker string) string {
 	if len(s) <= telegramMaxTextBytes && visibleUTF16Len(s) <= limit {
 		return s
 	}
-	marker := truncationMarker
 	if limit <= utf16Len(marker) {
 		marker = ""
 	}

@@ -21,7 +21,7 @@ func sendText(w http.ResponseWriter, status int, text string) {
 func (a *App) startAuthHandler(w http.ResponseWriter, r *http.Request, chatIDParam string) {
 	chatID, err := strconv.ParseInt(chatIDParam, 10, 64)
 	if err != nil || chatID == 0 {
-		sendText(w, http.StatusBadRequest, msgInvalidChatId)
+		sendText(w, http.StatusBadRequest, a.cfg.Messages.invalidChatID)
 		return
 	}
 	q := url.Values{
@@ -38,12 +38,12 @@ func (a *App) loginAuthHandler(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 	if code == "" || state == "" {
-		sendText(w, http.StatusBadRequest, msgGiteaCodeEmpty)
+		sendText(w, http.StatusBadRequest, a.cfg.Messages.giteaCodeEmpty)
 		return
 	}
 	chatID, ok := getChatIDFromState(state, a.cfg.OAuthStateSecret, time.Now())
 	if !ok {
-		sendText(w, http.StatusBadRequest, msgInvalidChatId)
+		sendText(w, http.StatusBadRequest, a.cfg.Messages.invalidChatID)
 		return
 	}
 	resp, err := a.gitea.OAuthToken(r.Context(), gitea.OAuthTokenRequest{
@@ -55,16 +55,16 @@ func (a *App) loginAuthHandler(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Error("could not exchange oauth code for token", "error", err)
-		sendText(w, http.StatusInternalServerError, msgGiteaAuthFailed)
+		sendText(w, http.StatusInternalServerError, a.cfg.Messages.giteaAuthFailed)
 		return
 	}
 	if resp.AccessToken == "" {
-		sendText(w, http.StatusInternalServerError, msgGiteaAuthFailed)
+		sendText(w, http.StatusInternalServerError, a.cfg.Messages.giteaAuthFailed)
 		return
 	}
 	if err := a.subscribeUser(r.Context(), resp.AccessToken, chatID); err != nil {
 		slog.Error("could not subscribe user", "error", err)
-		sendText(w, http.StatusInternalServerError, msgRequestFailed)
+		sendText(w, http.StatusInternalServerError, a.cfg.Messages.requestFailed)
 		return
 	}
 	w.Header().Set("Location", a.cfg.GiteaURL)
@@ -91,7 +91,7 @@ func (a *App) authHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte("Not Found"))
+	_, _ = w.Write([]byte(a.cfg.Messages.notFoundPage))
 }
 
 func (a *App) newAuthServer() *http.Server {

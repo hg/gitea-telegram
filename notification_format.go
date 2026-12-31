@@ -23,81 +23,79 @@ type formattedMessage struct {
 	Attachments []AttachmentRef
 }
 
-func formatType(nt *Notification) string {
+func (m *messageCatalog) notificationType(nt *Notification) string {
 	var ct int32 = -1
 	if nt.CommentType != nil {
 		ct = *nt.CommentType
 	}
 	switch ct {
 	case CommentTypeComment:
-		return "Комментарий"
+		return m.commentEvent
 	case CommentTypeReopen:
 		if nt.IsPull {
-			return "PR переоткрыт"
+			return m.pullReopenedEvent
 		}
-		return "Задача переоткрыта"
+		return m.issueReopenedEvent
 	case CommentTypeClose:
 		if nt.IsPull {
-			return "Закрыт PR"
+			return m.pullCloseEvent
 		}
-		return "Закрыта задача"
+		return m.issueCloseEvent
 	case CommentTypeAssignees:
-		return "Назначен ответственный"
+		return m.assignEvent
 	case CommentTypeReviewRequest:
-		return "Запрос review"
+		return m.reviewRequestedEvent
 	case CommentTypeDismissReview:
-		return "Ваш review отклонён"
+		return m.reviewDismissedEvent
 	case CommentTypeReview:
-		return "Опубликован review"
+		return m.reviewPostedEvent
 	case CommentTypeCode:
-		return "Комментарий к коду"
+		return m.codeCommentEvent
 	case CommentTypeMergePull:
-		return "PR слит"
+		return m.pullMergedEvent
 	default:
 		if nt.IssueClosed {
 			if nt.IsPull {
-				return "PR закрыт"
+				return m.pullClosed
 			}
-			return "Задача закрыта"
+			return m.issueClosed
 		}
 		if nt.IsPull {
-			return "Новый PR"
+			return m.newPull
 		}
-		return "Новая задача"
+		return m.newIssue
 	}
 }
 
-func formatHeader(nt *Notification, giteaURL string) (repoURL, header string) {
-	repoURL = giteaURL + nt.RepoName
+func (m *messageCatalog) notificationHeader(nt *Notification, giteaURL, repoURL string) string {
 	issueURL := repoURL + "/issues/" + fmt.Sprint(nt.IssueIndex)
-	authorURL := giteaURL + derefStr(nt.AuthorName)
 
 	repo := `<a href="` + escapeAttr(repoURL) + `">` + escapeHtml(nt.RepoName) + `</a>`
 	authorPart := ""
-	if nt.AuthorName != nil && *nt.AuthorName != "" {
-		authorPart = ` от <a href="` + escapeAttr(authorURL) + `">` + escapeHtml(*nt.AuthorName) + `</a>`
+	if author := derefStr(nt.AuthorName); author != "" {
+		link := `<a href="` + escapeAttr(giteaURL+author) + `">` + escapeHtml(author) + `</a>`
+		authorPart = fmt.Sprintf(m.notificationAuthorFormat, link)
 	}
-	issue := `<a href="` + escapeAttr(issueURL) + `">#` + fmt.Sprint(nt.IssueIndex) + ` «` + escapeHtml(nt.IssueName) + `»</a>`
+	issueLabel := fmt.Sprintf(m.notificationIssueFormat, nt.IssueIndex, escapeHtml(nt.IssueName))
+	issue := `<a href="` + escapeAttr(issueURL) + `">` + issueLabel + `</a>`
 
-	header = fmt.Sprintf("в %s%s\n<b>%s:</b> %s", repo, authorPart, escapeHtml(formatType(nt)), issue)
-	return repoURL, header
+	return fmt.Sprintf(m.notificationHeaderFormat, repo, authorPart, escapeHtml(m.notificationType(nt)), issue)
 }
 
-func formatMessage(nt *Notification, giteaURL string) formattedMessage {
-	repoURL, header := formatHeader(nt, giteaURL)
+func (m *messageCatalog) formatNotification(nt *Notification, giteaURL string) formattedMessage {
+	repoURL := giteaURL + nt.RepoName
+	header := m.notificationHeader(nt, giteaURL, repoURL)
 
 	if nt.CommentText == nil || *nt.CommentText == "" {
 		return formattedMessage{Text: fmt.Sprintf("🔔 %s", header)}
 	}
-
-	var attachments []AttachmentRef
 
 	// Extract attachments before converting the rest of the
 	// comment: current Gitea writes relative destinations such as
 	// `![image.png](attachments/<uuid>)` and
 	// `[file.xlsx](attachments/<uuid>)`, older ones absolute
 	// `/attachments/<uuid>` paths.
-	replaced := replaceAttachments(*nt.CommentText, repoURL, &attachments)
+	replaced, attachments := m.replaceAttachments(*nt.CommentText, repoURL)
 
 	comment := markdownToTelegramHtml(replaced)
 	return formattedMessage{
@@ -106,12 +104,13 @@ func formatMessage(nt *Notification, giteaURL string) formattedMessage {
 	}
 }
 
-func replaceAttachments(text, repoURL string, attachments *[]AttachmentRef) string {
+func (m *messageCatalog) replaceAttachments(text, repoURL string) (string, []AttachmentRef) {
 	locs := reAttachment.FindAllStringSubmatchIndex(text, -1)
 	if len(locs) == 0 {
-		return text
+		return text, nil
 	}
 	var b strings.Builder
+	var attachments []AttachmentRef
 	last := 0
 	for _, loc := range locs {
 		bang := text[loc[2]:loc[3]]
@@ -131,19 +130,19 @@ func replaceAttachments(text, repoURL string, attachments *[]AttachmentRef) stri
 			filename = "attachment-" + uuid
 		}
 		image := bang == "!" || reImageExtension.MatchString(filename)
-		*attachments = append(*attachments, AttachmentRef{
+		attachments = append(attachments, AttachmentRef{
 			URL:      repoURL + "/attachments/" + uuid,
 			Filename: filename,
 			Image:    image,
 		})
-		kind := "файл"
+		format := m.fileAttachmentFormat
 		if image {
-			kind = "изображение"
+			format = m.imageAttachmentFormat
 		}
 		b.WriteString(text[last:loc[0]])
-		b.WriteString(fmt.Sprintf("(%s ↓ №%d)", kind, len(*attachments)))
+		fmt.Fprintf(&b, format, len(attachments))
 		last = loc[1]
 	}
 	b.WriteString(text[last:])
-	return b.String()
+	return b.String(), attachments
 }

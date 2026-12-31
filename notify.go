@@ -10,25 +10,26 @@ import (
 	"github.com/hg/gitea-telegram/internal/telegram"
 )
 
-func notificationExtra(nt *Notification, silent bool) *telegram.SendMessageExtra {
+func (m *messageCatalog) notificationExtra(nt *Notification, silent bool) *telegram.SendMessageExtra {
 	return &telegram.SendMessageExtra{
 		ParseMode:           "HTML",
 		LinkPreviewOptions:  &telegram.LinkPreviewOptions{IsDisabled: boolPtr(true)},
 		DisableNotification: boolPtr(silent),
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
 			{
-				issueButton(msgBeginIssue, actionStartIssue, nt.ReceiverID, nt.IssueID),
-				issueButton(msgUnsubIssue, actionUnsubIssue, nt.ReceiverID, nt.IssueID),
+				issueButton(m.beginIssue, actionStartIssue, nt.ReceiverID, nt.IssueID),
+				issueButton(m.unsubIssue, actionUnsubIssue, nt.ReceiverID, nt.IssueID),
 			},
 		}),
 	}
 }
 
 func (a *App) sendNotification(ctx context.Context, nt *Notification, silent bool) {
-	message := formatMessage(nt, a.cfg.GiteaURL)
+	messages := a.cfg.Messages
+	message := messages.formatNotification(nt, a.cfg.GiteaURL)
 	attachments := downloadAttachments(ctx, a.gitea, message.Attachments)
-	extra := notificationExtra(nt, silent)
-	text := truncateTelegramText(message.Text, 4096)
+	extra := messages.notificationExtra(nt, silent)
+	text := truncateTelegramText(message.Text, 4096, messages.truncationMarker)
 
 	// Most users have only one subscribed chat, so resending logic
 	// stays simple: if delivery succeeded to at least one chat, the

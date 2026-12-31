@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/hg/gitea-telegram/internal/telegram"
@@ -26,7 +27,7 @@ func (a *App) changeStopwatch(c *telegram.Context, start bool) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(msgIssueNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.issueNotFound, nil)
 		return err
 	}
 	user, found, err := a.store.GetUser(c.Ctx, userID)
@@ -34,25 +35,25 @@ func (a *App) changeStopwatch(c *telegram.Context, start bool) error {
 		return err
 	}
 	if !found || user.TokenStr() == "" {
-		_, err := c.Reply(msgUserNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.userNotFound, nil)
 		return err
 	}
 	change := a.gitea.StopStopwatch
-	failure, logMessage := msgStopwatchStopFailed, "could not stop stopwatch"
-	success := msgStopwatchStopped
-	nextLabel, nextAction := msgBeginIssue, actionStartIssue
+	failure, logMessage := a.cfg.Messages.stopwatchStopFailed, "could not stop stopwatch"
+	success := a.cfg.Messages.stopwatchStoppedFormat
+	nextLabel, nextAction := a.cfg.Messages.beginIssue, actionStartIssue
 	if start {
 		change = a.gitea.StartStopwatch
-		failure, logMessage = msgStopwatchStartFailed, "could not start stopwatch"
-		success = msgStopwatchStarted
-		nextLabel, nextAction = msgStopIssue, actionStopIssue
+		failure, logMessage = a.cfg.Messages.stopwatchStartFailed, "could not start stopwatch"
+		success = a.cfg.Messages.stopwatchStartedFormat
+		nextLabel, nextAction = a.cfg.Messages.stopIssue, actionStopIssue
 	}
 	if err := change(c.Ctx, user.TokenStr(), issue.OwnerName, issue.Project, issue.Index); err != nil {
 		slog.Error(logMessage, "error", err)
 		_, err := c.Reply(failure, nil)
 		return err
 	}
-	_, err = c.Reply(success(issue.Name), &telegram.SendMessageExtra{
+	_, err = c.Reply(fmt.Sprintf(success, issue.Name), &telegram.SendMessageExtra{
 		ReplyMarkup: inlineKeyboard([][]telegram.InlineKeyboardButton{
 			{issueButton(nextLabel, nextAction, userID, issueID)},
 		}),
@@ -72,12 +73,12 @@ func (a *App) unsubscribeIssue(c *telegram.Context) error {
 		return err
 	}
 	if !found {
-		_, err := c.Reply(msgIssueNotFound, nil)
+		_, err := c.Reply(a.cfg.Messages.issueNotFound, nil)
 		return err
 	}
 
 	replySuccess := func() error {
-		_, err := c.Reply(msgIssueUnsubbed(issue.Name), nil)
+		_, err := c.Reply(fmt.Sprintf(a.cfg.Messages.issueUnsubbedFormat, issue.Name), nil)
 		return err
 	}
 
@@ -99,6 +100,6 @@ func (a *App) unsubscribeIssue(c *telegram.Context) error {
 	if ok {
 		return replySuccess()
 	}
-	_, err = c.Reply(msgUnsubFailed, nil)
+	_, err = c.Reply(a.cfg.Messages.unsubFailed, nil)
 	return err
 }

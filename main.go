@@ -93,12 +93,7 @@ func run() error {
 		launchErr <- nil
 	}()
 
-	if err := app.bot.SetMyCommands(ctx, []telegram.BotCommand{
-		{Command: "/help", Description: "получить справку"},
-		{Command: "/subscribe", Description: "подписаться на уведомления"},
-		{Command: "/unsubscribe", Description: "отписаться от уведомлений"},
-		{Command: "/settings", Description: "изменение настроек подписки"},
-	}); err != nil {
+	if err := app.bot.SetMyCommands(ctx, cfg.Messages.commands()); err != nil {
 		slog.Error("could not set bot commands", "error", err)
 	}
 
